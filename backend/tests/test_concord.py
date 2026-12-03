@@ -269,6 +269,15 @@ async def test_only_a_confirmed_result_maps_to_an_action(monkeypatch, who):
     assert d.report_status == "disputed" and d.case_outcome == "CONTESTED" and "not confirmed" in d.reason
 
 
+@pytest.mark.parametrize("who", ["undercover", "counsel", "case_officer"])
+async def test_a_participant_without_a_report_blocks_the_action(monkeypatch, who):
+    from ioc_concord.agent import Agent
+    real = Agent.report
+    monkeypatch.setattr(Agent, "report", lambda self, run_id=None: None if self.me == who else real(self, run_id))
+    d, _ = await run(all_prefer("FILE"), final_posts=finals(undercover="need_more"))
+    assert d.report_status != "confirmed" and d.case_outcome == "CONTESTED"
+
+
 # ------------------------------------------------------------------ the Facilitator
 
 def reb(target):

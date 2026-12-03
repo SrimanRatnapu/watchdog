@@ -90,6 +90,8 @@ def summarize(rows: list[dict], truth: dict[str, bool]) -> dict:
         "positives_sent_to_a_human": {"concord": count(pos, "outcome", human), "rule": count(pos, "rule_outcome", human)},
         "positives_parked_on_watchlist": {"concord": count(pos, "outcome", ("WATCHLIST",)),
                                           "rule": count(pos, "rule_outcome", ("WATCHLIST",))},
+        "positives_dismissed": {"concord": count(pos, "outcome", ("DISMISS",)),       # known ivory closed with no human
+                                "rule": count(pos, "rule_outcome", ("DISMISS",))},
         "negatives_filed": {"concord": count(neg, "outcome", ("FILE",)), "rule": count(neg, "rule_outcome", ("FILE",))},
         "negatives_dismissed": {"concord": count(neg, "outcome", ("DISMISS",)),
                                 "rule": count(neg, "rule_outcome", ("DISMISS",))},

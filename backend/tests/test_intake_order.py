@@ -42,3 +42,29 @@ async def test_early_evidence_is_released_before_a_slow_later_specialist():
     st = fac._running["C-2"]
     assert st.board.count() == 5                           # E0 + four code checks are already on the board
     await task
+
+
+class RemovesDuringIntake(Delayed):
+    """The listing disappears while the photo exam is still running."""
+
+    def __init__(self, fac_ref, **kw):
+        super().__init__({"material_exam": 0.05, "seller_inventory": 0.02}, **kw)
+        self.fac_ref = fac_ref
+
+    async def call_specialist(self, name, call, timeout: float = 45.0):
+        if call.capability == "price_check":
+            await self.fac_ref[0].notify_listing_removed(call.listing_id, None)
+        return await super().call_specialist(name, call, timeout)
+
+
+async def test_a_removal_noticed_during_intake_lands_after_the_specialists_evidence():
+    boards = []
+    for _ in range(2):
+        ref = []
+        fac = Facilitator(FakeMarket(), RemovesDuringIntake(ref), FakeDiscovery(), EventBus(runs_dir=None))
+        ref.append(fac)
+        st = await fac.run_intake("C-3", "L0101")
+        boards.append([(e.id, e.capability) for e in st.board.all()])
+    assert boards[0] == boards[1] and boards[0][-1][1] == "system_notice"
+    assert [c for _, c in boards[0][:6]] == ["listing_snapshot", "price_check", "seller_inventory", "linked_sellers",
+                                             "legal_lookup", "material_exam"]

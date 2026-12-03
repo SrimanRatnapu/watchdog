@@ -58,6 +58,7 @@ class CaseState:
     agent_calls: int = 0                                                 # agent calls made (repairs included)
     limit: str | None = None                                             # which limit ended the discussion
     answered: set[tuple[str, str]] = field(default_factory=set)         # (asker, question) already delivered
+    intake_buffer: list | None = None    # during intake: system notices wait here, then go on the board in a fixed place
 
     @property
     def listing_text(self) -> str:
@@ -155,6 +156,13 @@ class Facilitator:
                 "capability": capability, "specialist_name": sel.specialist_name, "error": err, "fallback": None})
             return
 
+    def _add_notice(self, st: CaseState, draft: EvidenceDraft) -> None:
+        """A system notice goes on the board now, or, during intake, after the specialists' evidence (fixed ids)."""
+        if st.intake_buffer is not None:
+            st.intake_buffer.append(draft)
+        else:
+            self._add(st, draft, "system")
+
     async def notify_listing_removed(self, listing_id: str, relisted_as: str | None) -> None:
         """Idempotent; a later call may add the relist id to an already-recorded removal."""
         for st in list(self._running.values()):
@@ -167,13 +175,14 @@ class Facilitator:
             if not st.removal_noted:
                 st.removal_noted = True
                 hhmm = datetime.now(timezone.utc).strftime("%H:%M")
-                self._add(st, notice(f"Listing {listing_id} was removed by the seller at {hhmm}; the review continues "
-                                     "from the snapshot in E0.", {"listing_id": listing_id, "removed_at": hhmm}), "system")
+                self._add_notice(st, notice(f"Listing {listing_id} was removed by the seller at {hhmm}; the review "
+                                            "continues from the snapshot in E0.",
+                                            {"listing_id": listing_id, "removed_at": hhmm}))
             if relisted_as:
                 st.relist_noted = True
-                self._add(st, notice(f"A new listing {relisted_as} appeared after the removal; linked_sellers can "
-                                     "check whether it is related.",
-                                     {"listing_id": listing_id, "relisted_as": relisted_as}), "system")
+                self._add_notice(st, notice(f"A new listing {relisted_as} appeared after the removal; linked_sellers "
+                                            "can check whether it is related.",
+                                            {"listing_id": listing_id, "relisted_as": relisted_as}))
             self.bus.emit(st.case_id, "listing.removed", {"listing_id": listing_id, "relisted_as": relisted_as})
 
     # ------------------------------------------------------------------ the discussion
@@ -435,12 +444,16 @@ class Facilitator:
         # so the prompts are too: reruns hit the response cache, and replays are reproducible.
         sinks: list[list] = [[] for _ in caps]
         tasks = [asyncio.create_task(self._run_specialist(st, c, {}, "intake", sink=k)) for c, k in zip(caps, sinks)]
+        st.intake_buffer = []                 # a removal noticed during intake goes after the specialists' evidence
         try:
             for task, sink in zip(tasks, sinks):
                 await task
                 for draft, by in sink:
                     self._add(st, draft, by)
+            for draft in st.intake_buffer:
+                self._add(st, draft, "system")
         finally:
+            st.intake_buffer = None
             for task in tasks:
                 task.cancel()
 

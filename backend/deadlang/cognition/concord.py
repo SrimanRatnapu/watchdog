@@ -396,10 +396,13 @@ class _Run:
             mm = r.get("mismatches") or {}
             if r["status"] == "confirmed" and (mm.get("sent") or mm.get("received")):
                 r["status"] = "disputed"
-        if reports and all(r["status"] == "confirmed" for r in reports):
+        if len(reports) == len(PARTICIPANTS) and all(r["status"] == "confirmed" for r in reports):
             return reports[-1]                                # a non-reporter: it compared the reporter's result with its own
         rank = {"disputed": 0, "aborted": 1}
-        return min(reports, key=lambda r: rank.get(r["status"], 2)) if reports else {}
+        worst = dict(min(reports, key=lambda r: rank.get(r["status"], 2))) if reports else {}
+        if worst and len(reports) < len(PARTICIPANTS) and worst["status"] == "confirmed":
+            worst["status"] = "incomplete"                    # a participant has no report: not every result was compared
+        return worst
 
     def pool_size(self) -> int:
         return len(self.nodes[PARTICIPANTS[0]].state["runs"][self.run_id]["engine"]["pool"])

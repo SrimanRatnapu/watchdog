@@ -27,6 +27,7 @@ def test_summary_compares_both_rules_on_the_same_debates():
     s = ev.summarize([row("P1", "CONTESTED", "WATCHLIST", "REVIEW", 0.7), row("P2", "FILE", "FILE"),
                       row("N1", "DISMISS", "DISMISS")], truth)
     assert s["positives_sent_to_a_human"] == {"concord": {"count": 2, "n": 2}, "rule": {"count": 1, "n": 2}}
+    assert s["positives_dismissed"] == {"concord": {"count": 0, "n": 2}, "rule": {"count": 0, "n": 2}}
     assert s["positives_parked_on_watchlist"]["rule"]["count"] == 1 and s["negatives_filed"]["concord"]["count"] == 0
     assert s["concord_runs"] == 1 and s["concord_actions"] == {"REVIEW": 1} and s["worst_off_mean"] == 0.7
 
