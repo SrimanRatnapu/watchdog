@@ -1,0 +1,21 @@
+{
+  "replays": [
+    "d1_network",
+    "d2_tagua",
+    "d3_removed",
+    "d4_ambiguous"
+  ],
+  "recorded_by": "scripts/record_scripted_demo.py",
+  "scripted": "The agents' posts, their CONCORD answers and the photo readings are hand-written; evidence, rules, ACCORD loading and the CONCORD run itself are the real stack on the real dataset.",
+  "intent_contract": {
+    "id": "36997a02a2539255e750d7ba700249c3ee9e0386f24aebf57780afc23360746a",
+    "short_id": "36997a02a253",
+    "path": "backend/tests/fixtures/accord/intent_contract.json",
+    "origin": "scripted",
+    "built_with": "a SCRIPTED model (backend/tests/accord_fakes.py: hand-written replies run through the real ACCORD build), not a live model",
+    "source_model_field": "claude-sonnet-5-5",
+    "gaps": [
+      "documented age or provenance of the item"
+    ]
+  }
+}

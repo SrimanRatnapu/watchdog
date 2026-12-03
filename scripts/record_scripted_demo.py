@@ -1,21 +1,31 @@
 """Record SCRIPTED walkthroughs of the four demo cases for the UI (no model calls, no API key).
 
 Run from the repo root:  uv run --project backend python scripts/record_scripted_demo.py
+                         [--contract PATH --contract-origin scripted|live]
 
 Everything runs through the real local stack (Facilitator, claim validator, stop/outcome rules, discovery,
-transport, the real code specialists on the real dataset). Only the Anthropic client is replaced: the three
-agents' posts and the material examiner's readings below are written by hand. Replace these files with
-recorded live runs when they exist; the UI labels them as scripted until then.
+transport, the real code specialists on the real dataset, the real ACCORD contract loader and the real CONCORD run
+of the ioc-concord library). Only the Anthropic client is replaced: the three agents' posts, their CONCORD answers
+(anchors, proposals, ratings, repairs) and the material examiner's readings below are written by hand. Replace these
+files with recorded live runs when they exist; the UI labels them as scripted until then.
 
-Writes fixtures/replays/<name>.jsonl and copies them to frontend/public/replays/ (+ index.json).
+ACCORD: every case runs with an Intent Contract (default: the test fixture backend/tests/fixtures/accord/
+intent_contract.json, which was built by the real ACCORD build with a SCRIPTED model, tests/accord_fakes.py, not a
+live one). Every agent turn and every CONCORD task must carry its brief, and each case file records its id and gaps.
+CONCORD: runs only where the debate ends without unanimity (DL_CONCORD_WHEN=conflict): in these four cases, d4 only.
+
+Writes fixtures/replays/<name>.jsonl and copies them to frontend/public/replays/ (+ index.json, and provenance.json,
+which says what in the replays is scripted, including how the Intent Contract was built).
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import re
 import sys
 import tempfile
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -27,15 +37,18 @@ sys.path.insert(0, str(ROOT / "backend"))
 from deadlang import config, llm  # noqa: E402
 from deadlang.agntcy import discovery as discovery_mod, transport as transport_mod  # noqa: E402
 from deadlang.api.events import EventBus  # noqa: E402
+from deadlang.cognition import accord, concord as concord_mod  # noqa: E402
 from deadlang.deliberation.facilitator import Facilitator  # noqa: E402
 import deadlang.marketplace.client as market_mod  # noqa: E402
 from deadlang.marketplace.store import MarketplaceStore  # noqa: E402
 
 DATA = ROOT / "data"
 DEMO = json.loads((DATA / "demo_cases.json").read_text())
+FIXTURE_CONTRACT = ROOT / "backend" / "tests" / "fixtures" / "accord" / "intent_contract.json"
 PAUSE_S = {"case.started": 0.0, "evidence.added": 0.9, "specialist.selected": 0.5, "specialist.failed": 0.8,
            "round.started": 1.6, "stance.posted": 2.4, "claim.rejected": 1.0, "listing.removed": 1.2,
-           "case.ended": 2.0}
+           "concord.started": 2.0, "concord.round": 3.0, "concord.result": 2.4, "case.ended": 2.0}
+RUN_NS = uuid.UUID("6f1c2b0e-3d0a-4c39-9a51-7c0e5d2f8a11")     # CONCORD run ids derived from the case id: re-runs match
 
 IVORY = {"material": "elephant_ivory", "confidence": 0.8, "best_region": "flat back of the carving",
          "visible_features": ["cross-hatched grain lines on the back", "warm, slightly translucent surface"]}
@@ -223,23 +236,118 @@ def d4(f: dict) -> dict:
                 ("A second look at the photo still could not tell the material.", ["@exam2"]),
                 ("This seller has 1 listing, and no other sellers share its wording or photos.", ["@inv", "@linked"])],
                 rebut=("undercover", price, "The price is unusual, but one item with no material finding and no linked "
-                       "sellers is for a person to weigh, not for me to file.", ["@inv", "@linked"]), ready=True)]}}
+                       "sellers is for a person to weigh, not for me to file.", ["@inv", "@linked"]), ready=True)]},
+        # The debate ends Undercover FILE, Counsel DISMISS, Case Officer NEED_MORE: no unanimity, so CONCORD decides the
+        # action. Seeds FILE / DISMISS / WATCHLIST each leave someone far below the 0.60 floor; the bottleneck (Undercover,
+        # 0.35 on the WATCHLIST incumbent) repairs with REVIEW, which every role can live with.
+        "concord": d4_concord(f)}
+
+
+def d4_concord(f: dict) -> dict:
+    """Each role's CONCORD answers for d4, on a 0-100 raw scale (anchors 0 = the reject outcome, 100 = the ideal one).
+    `scores` is the role's rating of each action, whoever proposes it; `seed` is the role's own first proposal."""
+    x = f["ratio"]
+    return {
+        "undercover": {
+            "seed": ("FILE", f"FILE: prepare a tip for a human to approve. A bone figure priced at {x}x the bone median "
+                             "(@price), whose seller stresses its weight and prices it from an auction result (@E0), reads "
+                             "to a buyer as ivory.",
+                     "Price is the one hard signal on the board (@price), and the seller's wording points buyers at "
+                     "weight, not at bone (@E0)."),
+            "scores": {
+                "FILE": (85, f"Filing acts on the {x}x price gap (@price), but it rests on price alone: the exam could "
+                             "not read the photo (@exam2), so it stops short of ideal."),
+                "REVIEW": (70, f"Lower than filing for me, but the {x}x price (@price) reaches a person now instead of "
+                               "a parked case, and a base photo is how a buyer would check the grain."),
+                "WATCHLIST": (35, f"Parking it lets a piece priced like ivory ({x}x, @price) sell while we wait; the "
+                                  "seller has only this one listing (@inv), so a later recheck may show nothing new."),
+                "DISMISS": (5, f"Closing it as legal leaves a {x}x price with no innocent comparison on the board "
+                               "(@price); an unreadable photo (@exam, @exam2) is not a finding of bone.")},
+            "repair": ("REVIEW", f"REVIEW: send the case to a human reviewer now, with a request to the seller for a "
+                                 f"clear photo of the base or underside; the {x}x price (@price) is unexplained and the "
+                                 "only photo could not be read (@exam2).",
+                       "It keeps the price signal in front of a person this week and asks for the one photo that "
+                       "settles the material, which Counsel and the Case Officer both said is missing (@exam2).")},
+        "counsel": {
+            "seed": ("DISMISS", "DISMISS: close the case as legal. Two exams of the only photo could not tell the "
+                                "material (@exam, @exam2), and the seller says they are no expert and were told it is "
+                                "old bone (@E0).",
+                     "Nothing on the board except an asking price points to ivory; a guessed price from an estate "
+                     "seller (@E0) is not a material finding (@exam2)."),
+            "scores": {
+                "DISMISS": (85, f"Clears a seller on what the board shows (@exam, @exam2); short of ideal because the "
+                                f"{x}x price (@price) stays unexplained."),
+                "FILE": (10, "A tip against this seller would rest on price alone (@price); both exams could not tell "
+                             "the material (@exam, @exam2), and a wrong tip harms a seller who says they are no expert "
+                             "(@E0)."),
+                "WATCHLIST": (55, "No action against the seller today and a recheck later: acceptable, though it keeps "
+                                  "a seller with one listing (@inv) under watch without any finding."),
+                "REVIEW": (65, "A person with a base photo can clear the seller as easily as confirm ivory; the photo "
+                               "answers what both exams left open (@exam, @exam2). The reviewer can also ask the age, "
+                               "since the antique and de minimis exceptions (@law) turn on it.")}},
+        "case_officer": {
+            "seed": ("WATCHLIST", "WATCHLIST: park the case and recheck this seller in 30 days. One listing that is the "
+                                  "whole inventory (@inv), no linked sellers (@linked) and no material finding (@exam2) "
+                                  "give an investigator nothing to act on this week.",
+                     "Investigator time goes to patterns; this is one item from one account (@inv, @linked) with an "
+                     "open material question (@exam2)."),
+            "scores": {
+                "WATCHLIST": (60, "Costs nothing now and catches a pattern if the seller lists more (@inv); it leaves "
+                                  "the open photo question (@exam2) unanswered."),
+                "FILE": (25, "Nothing an agency could act on this week: no material finding (@exam, @exam2) and no "
+                             "linked sellers (@linked); the interstate rule (@law) matters only if it is ivory."),
+                "DISMISS": (30, f"Closing it ignores a {x}x price (@price) while the one question that decides the "
+                                "case, the material, is still open (@exam2)."),
+                "REVIEW": (80, "One reviewer and a base photo answer the material question (@exam2); if it is ivory "
+                               "the interstate rule applies because it ships from US-FL (@law). Far cheaper than an "
+                               "investigation.")}}}
+
+
+def concord_answer(script: dict, agent: str, kind: str, user: str, schema: dict) -> dict:
+    """One CONCORD answer from the hand-written table. Fails loudly on a task the script does not cover."""
+    me = script[agent]
+    if kind == "concord_init_reply":
+        action, candidate, rationale = me["seed"]
+        raw, reasoning = me["scores"][action]
+        return {"raw_reject": 0, "raw_ideal": 100, "candidate": candidate, "rationale": rationale,
+                "raw": raw, "reasoning": reasoning}
+    if kind == "concord_score":
+        listed = dict(re.findall(r"^candidate (\S+) \(proposed by \w+\): (FILE|REVIEW|WATCHLIST|DISMISS):", user, flags=re.M))
+        scores = []
+        for cid in schema["properties"]["scores"]["items"]["properties"]["id"]["enum"]:   # exactly the ids asked for
+            raw, reasoning = me["scores"][listed[cid]]
+            scores.append({"id": cid, "raw": raw, "reasoning": reasoning})
+        return {"scores": scores}
+    if kind == "concord_repair":
+        if "repair" not in me:
+            raise RuntimeError(f"CONCORD asked {agent} for a repair the script does not have")
+        action, candidate, rationale = me["repair"]
+        raw, reasoning = me["scores"][action]
+        return {"candidate": candidate, "rationale": rationale, "raw": raw, "reasoning": reasoning}
+    raise RuntimeError(f"unscripted CONCORD task: {kind}")
 
 
 class ScriptedAnthropic:
     """Stands in for the Anthropic client: answers each tool call from the script."""
 
-    def __init__(self, script: dict, on_first_post):
+    def __init__(self, script: dict, on_first_post, brief: str | None = None):
         self.messages = self
         self.script = script
         self.turn = {agent: 0 for agent in script["posts"]}
         self.on_first_post = on_first_post
+        self.brief = brief                  # the ACCORD brief every agent turn and CONCORD task must carry
+        self.concord_calls = 0
+
+    def _check_brief(self, name: str, content: str) -> None:
+        if self.brief and self.brief not in content:
+            raise RuntimeError(f"{name}: the prompt does not carry the ACCORD Intent Contract brief")
 
     @staticmethod
     def _refs(board_text: str) -> dict[str, str]:
         ids: dict[str, list[str]] = {}
-        for evidence_id, capability in re.findall(r"^(E\d+) · (\w+) ·", board_text, flags=re.M):
-            ids.setdefault(capability, []).append(evidence_id)
+        # the stance-post board ("E1 · price_check · ...") or the CONCORD case summary ("- E1 (price_check): ...")
+        for a, b, c, d in re.findall(r"^(?:(E\d+) · (\w+) ·|- (E\d+) \((\w+)\):)", board_text, flags=re.M):
+            ids.setdefault(b or d, []).append(a or c)
         first, last = (lambda c: ids[c][0]), (lambda c: ids[c][-1])
         table = {"@E0": lambda: "E0", "@price": lambda: first("price_check"),
                  "@inv": lambda: first("seller_inventory"), "@inv2": lambda: last("seller_inventory"),
@@ -252,16 +360,26 @@ class ScriptedAnthropic:
     async def create(self, **req):
         name = req["tools"][0]["name"]
         content = req["messages"][0]["content"]
+        system = req.get("system", "")
+        system = system if isinstance(system, str) else json.dumps(system)
         if name == "report_material":
             images = sum(1 for block in content if block.get("type") == "image")
             out = {"photos": [{"index": i, **photo} for i, photo in enumerate(self.script["exam"][images])]}
+        elif name.startswith("concord_"):
+            if "concord" not in self.script:
+                raise RuntimeError(f"CONCORD ran on a case the script did not expect to end in conflict ({name})")
+            self._check_brief(name, content)
+            self.concord_calls += 1
+            agent = self._agent(system)
+            out = concord_answer(self.script["concord"], agent, name, content, req["tools"][0]["input_schema"])
+            refs = self._refs(content)
+            out = json.loads(re.sub(r"@\w+", lambda m: refs[m.group()], json.dumps(out)))
         elif name == "post_position":
             if self.on_first_post:
                 hook, self.on_first_post = self.on_first_post, None
                 await hook()
-            system = req["system"] if isinstance(req["system"], str) else json.dumps(req["system"])
-            agent = next(a for a in ("undercover", "counsel", "case_officer")
-                         if f"You are {NAMES[a]}" in system)
+            self._check_brief(name, content)
+            agent = self._agent(system)
             repair = "# Fix these problems" in content
             if not repair:
                 self.turn[agent] += 1
@@ -272,6 +390,10 @@ class ScriptedAnthropic:
             raise RuntimeError(f"unscripted tool call: {name}")
         return NS(content=[NS(type="tool_use", name=name, input=out)], usage=NS(input_tokens=0, output_tokens=0))
 
+    @staticmethod
+    def _agent(system: str) -> str:
+        return next(a for a in ("undercover", "counsel", "case_officer") if f"You are {NAMES[a]}" in system)
+
 
 def _safe(get) -> bool:
     try:
@@ -281,19 +403,44 @@ def _safe(get) -> bool:
         return False
 
 
-async def record(name: str, listing_id: str, script: dict, market) -> list[dict]:
+async def record(name: str, listing_id: str, script: dict, market, contract) -> list[dict]:
     await market.reset_demo()
     bus = EventBus(runs_dir=None)
-    facilitator = Facilitator(market, transport_mod.get_transport(), discovery_mod.get_discovery(), bus)
+    # Settings pinned here (not read from DL_* at record time), so the recording is the same on every machine. The
+    # agents speak one at a time (DL_DYNAMIC=0): with every reply instant, the at-the-same-time mode's order would be an
+    # accident of the event loop, not of how long a real agent or examiner takes.
+    facilitator = Facilitator(market, transport_mod.get_transport(), discovery_mod.get_discovery(), bus,
+                              disposition="concord", concord_when="conflict", intent=contract, dynamic=False)
+    if facilitator.intent_brief is None:
+        raise SystemExit(f"{name}: the ACCORD contract was not used ({facilitator.intent_problem})")
+    take_turn = facilitator._agent_turn
+
+    async def turn_after_checks(st, agent, final=None):
+        """An agent's next turn starts once the checks already asked for are back. Live, a specialist answers in seconds
+        and an agent takes longer; here both are instant, so without this a turn could be built before the evidence
+        its scripted words cite."""
+        while st.jobs:
+            await asyncio.gather(*list(st.jobs), return_exceptions=True)
+        return await take_turn(st, agent, final)
+
+    facilitator._agent_turn = turn_after_checks
 
     async def remove():
         relisted = await market.remove_listing(listing_id)
         await facilitator.notify_listing_removed(listing_id, relisted)
 
-    llm.set_client_for_tests(ScriptedAnthropic(script, remove if script.get("remove_at_first_post") else None))
+    client = ScriptedAnthropic(script, remove if script.get("remove_at_first_post") else None, facilitator.intent_brief)
+    llm.set_client_for_tests(client)
     case_id = f"DEMO-{name.split('_')[0].upper()}"
-    outcome = await facilitator.run_case(case_id, listing_id)
+    concord_mod.uuid = NS(uuid4=lambda: uuid.uuid5(RUN_NS, case_id))      # deterministic CONCORD run id
+    try:
+        outcome = await facilitator.run_case(case_id, listing_id)
+    finally:
+        concord_mod.uuid = uuid
     await market.reset_demo()
+    d = outcome.disposition
+    if "concord" in script and (d is None or d.outcome == "ABORTED"):
+        raise SystemExit(f"{name}: the scripted CONCORD run did not finish ({d.reason if d else 'it never ran'})")
 
     events = [e.model_dump(mode="json") for e in bus.history(case_id)]
     clock = datetime(2026, 10, 11, 17, 0, tzinfo=timezone.utc)
@@ -305,6 +452,8 @@ async def record(name: str, listing_id: str, script: dict, market) -> list[dict]
             ev = e["payload"]["evidence"]
             ev["created_at"] = e["at"]
             ev["summary"] = re.sub(r"\bat \d\d:\d\d;", f"at {clock:%H:%M};", ev["summary"])
+            if "removed_at" in ev["data"]:      # the wall-clock minute of the removal notice
+                ev["data"]["removed_at"] = f"{clock:%H:%M}"
             if ev["capability"] == "material_exam":
                 ev["data"]["model"] = "scripted reading (no model call)"
             stamped[ev["id"]] = ev
@@ -312,13 +461,50 @@ async def record(name: str, listing_id: str, script: dict, market) -> list[dict]
     case_file["evidence"] = [stamped[ev["id"]] for ev in case_file["evidence"]]
     case_file["created_at"] = events[-1]["at"]
     rejected = [e["payload"]["claim_text"] for e in events if e["type"] == "claim.rejected"]
-    rounds = sum(e["type"] == "round.started" for e in events)
+    rounds = outcome.rounds_used
+    concord = (f" concord={d.outcome}:{d.winner.action if d.winner else None} rounds={d.rounds} "
+               f"satisfaction={d.satisfaction}" if d else " concord=not run")
     print(f"{name:14} {listing_id}  {outcome.outcome:9} stop={outcome.stop_reason:14} rounds={rounds} "
-          f"evidence={len(outcome.evidence)} events={len(events)} rejected={rejected}")
+          f"evidence={len(outcome.evidence)} events={len(events)} rejected={rejected}{concord}")
     return events
 
 
-async def main() -> None:
+def parse(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--contract", type=Path, default=FIXTURE_CONTRACT,
+                   help="the ACCORD Intent Contract every case runs with (default: the scripted test fixture)")
+    p.add_argument("--contract-origin", choices=("scripted", "live"), default=None,
+                   help="how that contract was built (default: scripted for the test fixture, live otherwise)")
+    p.add_argument("--fixtures-dir", type=Path, default=ROOT / "fixtures" / "replays")
+    p.add_argument("--public-dir", type=Path, default=ROOT / "frontend" / "public" / "replays")
+    return p.parse_args(argv)
+
+
+def provenance(names: list[str], contract, path: Path, origin: str) -> dict:
+    try:
+        shown = str(path.resolve().relative_to(ROOT))
+    except ValueError:
+        shown = path.name
+    built = ("a SCRIPTED model (backend/tests/accord_fakes.py: hand-written replies run through the real ACCORD "
+             "build), not a live model" if origin == "scripted" else "live model calls (scripts/build_intent_contract.py)")
+    return {"replays": names, "recorded_by": "scripts/record_scripted_demo.py",
+            "scripted": ("The agents' posts, their CONCORD answers and the photo readings are hand-written; evidence, "
+                         "rules, ACCORD loading and the CONCORD run itself are the real stack on the real dataset."),
+            "intent_contract": {"id": contract.contract_id, "short_id": contract.short_id, "path": shown,
+                                "origin": origin, "built_with": built,
+                                "source_model_field": contract.source.model,
+                                "gaps": [g.item for g in contract.gaps]}}
+
+
+async def main(argv: list[str] | None = None) -> None:
+    args = parse(argv)
+    contract = accord.load_contract(args.contract)
+    if contract is None:
+        raise SystemExit(f"no ACCORD contract at {args.contract}")
+    if accord.is_stale(contract):
+        raise SystemExit(f"ACCORD contract {contract.short_id} at {args.contract} is stale; rebuild it "
+                         "(cd backend && uv run python -m tests.accord_fakes for the scripted fixture)")
+    origin = args.contract_origin or ("scripted" if args.contract.resolve() == FIXTURE_CONTRACT else "live")
     config.USAGE_FILE = Path(tempfile.mkdtemp()) / "usage.json"
     market = market_mod.LocalMarketplaceClient(MarketplaceStore.from_dir(DATA), DATA)
     market_mod._client = market
@@ -344,14 +530,22 @@ async def main() -> None:
     f = {name: await facts(listing_id) for name, listing_id in DEMO.items()}
     cases = {"d1_network": d1(f["d1_network"], photo_seller), "d2_tagua": d2(f["d2_tagua"]),
              "d3_removed": d3(f["d3_removed"]), "d4_ambiguous": d4(f["d4_ambiguous"])}
-    public = ROOT / "frontend" / "public" / "replays"
-    for name, script in cases.items():
-        events = await record(name, DEMO[name], script, market)
-        text = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events)
-        (ROOT / "fixtures" / "replays" / f"{name}.jsonl").write_text(text)
-        (public / f"{name}.jsonl").write_text(text)
+    fixtures, public = args.fixtures_dir, args.public_dir
+    fixtures.mkdir(parents=True, exist_ok=True)
+    public.mkdir(parents=True, exist_ok=True)
+    try:
+        for name, script in cases.items():
+            events = await record(name, DEMO[name], script, market, contract)
+            text = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events)
+            (fixtures / f"{name}.jsonl").write_text(text)
+            (public / f"{name}.jsonl").write_text(text)
+    finally:
+        llm.set_client_for_tests(None)
     (public / "index.json").write_text(json.dumps(list(cases)) + "\n")
-    llm.set_client_for_tests(None)
+    meta = json.dumps(provenance(list(cases), contract, args.contract, origin), indent=2, ensure_ascii=False) + "\n"
+    (fixtures / "provenance.json").write_text(meta)
+    (public / "provenance.json").write_text(meta)
+    print(f"ACCORD contract {contract.short_id} ({origin}); gaps={[g.item for g in contract.gaps]}")
 
 
 if __name__ == "__main__":

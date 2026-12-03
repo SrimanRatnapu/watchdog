@@ -50,7 +50,7 @@ export function CaseView({ target }: { target: CaseTarget }) {
           </div>
           <DemoControls events={events} speed={speed} onSpeed={setSpeed} />
         </div>
-        {scripted && <details className="mb-2 text-sm text-muted"><summary className="press inline-flex min-h-11 cursor-pointer items-center text-amber-ink lg:min-h-0">Scripted walkthrough</summary><p className="pb-2">Evidence and rules ran on real data. The agents' wording and photo readings are scripted.</p></details>}
+        {scripted && <details className="mb-2 text-sm text-muted"><summary className="press inline-flex min-h-11 cursor-pointer items-center text-amber-ink lg:min-h-0">Scripted walkthrough</summary><p className="pb-2">Evidence, rules and the CONCORD run ran on real data. The agents' wording, their CONCORD scores and the photo readings are scripted, and the ACCORD Intent Contract they share was built with a scripted model, not a live one.</p></details>}
 
         <div className="flex min-h-0 flex-1 flex-col">
           {stage === "listing" && <>
