@@ -12,6 +12,11 @@ Spend caps are enforced with reservations: before a call, its estimated input an
 to an in-memory pending total (checked together with the usage file), so calls running at the same time
 cannot together overshoot a cap. The reservation is replaced by actual usage when the call ends, however it ends.
 The pending total is per process; the usage file is what processes share.
+
+Response cache (llm_cache.py, DL_LLM_CACHE, on by default): an identical request is answered from disk with no API
+call. A hit reserves nothing, adds no tokens and no `calls` to the usage file (only `response_cache_hits`), and does
+not reach usage_hook / usage_detail_hook, so it is never counted as spend and never trips a cap. It is skipped while a
+test or scripted fake client is installed (set_client_for_tests), so fake answers never land in the real cache.
 """
 from __future__ import annotations
 
@@ -31,7 +36,7 @@ from typing import Any
 import anthropic
 from PIL import Image
 
-from deadlang import config, fileio
+from deadlang import config, fileio, llm_cache
 
 log = logging.getLogger("deadlang.llm")
 
@@ -57,6 +62,9 @@ _IMAGE_CACHE_SIZE = 16
 _LEGACY_PREFIXES = ("claude-haiku-4-5", "claude-sonnet-4", "claude-opus-4", "claude-3")
 
 _client: Any = None
+_client_is_fake = False                  # set_client_for_tests installed a stand-in: no response cache
+cache_fake_clients = False               # tests that exercise the response cache with a fake client set this
+_cache_stats: dict[str, int] = llm_cache.stats_template()     # this process, since start
 _lock_for: tuple[Any, asyncio.Lock] | None = None     # (event loop, its lock); a lock belongs to one loop
 _pending: dict[str, Any] = {"in": 0, "out": 0, "cases": {}}    # tokens reserved by calls in flight
 
@@ -73,8 +81,9 @@ class BudgetExceeded(Exception):
 
 
 def set_client_for_tests(fake: Any) -> None:
-    global _client
+    global _client, _client_is_fake
     _client = fake
+    _client_is_fake = fake is not None
 
 
 def _get_client() -> Any:
@@ -212,6 +221,20 @@ def _record_now(res: _Reservation, tokens_in: int, tokens_out: int, cache_read: 
 async def _record(res: _Reservation, tokens_in: int, tokens_out: int, cache_read: int = 0, cache_write: int = 0) -> None:
     async with _get_lock():
         _record_now(res, tokens_in, tokens_out, cache_read, cache_write)
+
+
+async def _record_cache_hit(case_id: str | None) -> None:
+    """A response-cache hit: no tokens and no `calls`, only a `response_cache_hits` count (so the usage file shows the
+    case was served from the cache). Failing to write it never fails the call."""
+    async with _get_lock():
+        try:
+            data = _load_usage()
+            rows = [data["global"]] + ([data["cases"].setdefault(case_id, _empty())] if case_id else [])
+            for row in rows:
+                row["response_cache_hits"] = row.get("response_cache_hits", 0) + 1
+            _write_usage(data)
+        except OSError:
+            log.exception("llm: could not record a response-cache hit")
 
 
 # ---------------- request building ----------------
@@ -440,12 +463,47 @@ async def _call(req: dict, schema_name: str, case_id: str | None, est_in: int) -
     return out
 
 
+def response_cache_on() -> bool:
+    return config.LLM_CACHE and (not _client_is_fake or cache_fake_clients)
+
+
+def response_cache_stats() -> dict[str, Any]:
+    """This process's response-cache counts since start, and whether it is on (for /api/metrics)."""
+    return {"enabled": response_cache_on(), **_cache_stats}
+
+
+async def _cached_call(req: dict, schema_name: str, case_id: str | None, est_in: int, temperature: float) -> dict:
+    """_call behind the response cache. A hit returns the stored tool output with no API call and no budget use; a miss
+    calls the API and stores the output only if the call succeeded (errors and refusals raise first)."""
+    if not response_cache_on():
+        return await _call(req, schema_name, case_id, est_in)
+    start = time.perf_counter()
+    cache = llm_cache.for_path(config.LLM_CACHE_FILE)
+    k = llm_cache.key(req, temperature)
+    hit = await asyncio.to_thread(cache.get, k)
+    if hit is not None:
+        out, ms = hit
+        _cache_stats["hits"] += 1
+        log.info("llm cache hit model=%s schema=%s case=%s (no API call, no tokens)", req["model"], schema_name, case_id)
+        await _record_cache_hit(case_id)
+        if config.LLM_CACHE_REPLAY_TIMING:   # finish when the original finished: same pace, and in dynamic mode the
+            left = ms / 1000 - (time.perf_counter() - start)       # same speaking order (llm_cache.py)
+            if left > 0:
+                await asyncio.sleep(left)
+        return out
+    _cache_stats["misses"] += 1
+    out = await _call(req, schema_name, case_id, est_in)
+    await asyncio.to_thread(cache.put, k, req["model"], schema_name, out, (time.perf_counter() - start) * 1000)
+    _cache_stats["stored"] += 1
+    return out
+
+
 async def call_json(*, model: str, system: str, user: str, schema_name: str,
                     schema: dict, case_id: str | None, max_tokens: int = 2000,
                     temperature: float = 0.0) -> dict:
     req = _request(model, system, user, schema_name, schema, max_tokens, temperature)
     est_in = estimate_input_tokens(system, user, schema=schema)
-    return await _call(req, schema_name, case_id, est_in)
+    return await _cached_call(req, schema_name, case_id, est_in, temperature)
 
 
 async def call_vision_json(*, model: str, system: str, user: str, image_paths: list[Path],
@@ -455,4 +513,4 @@ async def call_vision_json(*, model: str, system: str, user: str, image_paths: l
     content = [*blocks, {"type": "text", "text": user}]
     req = _request(model, system, content, schema_name, schema, max_tokens, temperature)
     est_in = estimate_input_tokens(system, user, images=len(image_paths), schema=schema)
-    return await _call(req, schema_name, case_id, est_in)
+    return await _cached_call(req, schema_name, case_id, est_in, temperature)

@@ -1,5 +1,6 @@
 .env
 .usage.json
+.llm_cache.db*
 __pycache__/
 *.pyc
 .venv/

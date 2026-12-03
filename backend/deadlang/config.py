@@ -45,6 +45,13 @@ def _path(key: str, default: str) -> Path:
 DATA_DIR: Path = _path("DL_DATA_DIR", "../data")
 MAX_SPEND_USD: float = float(_str("DL_MAX_SPEND_USD", "20"))   # per UTC day, checked before each case
 USAGE_FILE: Path = _path("DL_USAGE_FILE", ".usage.json")
+# Response cache (llm.py): an identical request (model, system, messages, tools, max_tokens, images by content) is
+# answered from disk instead of the API, so re-running a listing for a demo costs no tokens. On by default; 0 turns it off.
+LLM_CACHE: bool = _str("DL_LLM_CACHE", "1").lower() not in ("0", "false", "no", "off")
+LLM_CACHE_FILE: Path = _path("DL_LLM_CACHE_FILE", ".llm_cache.db")
+# A hit waits as long as the original call took, so a dynamic (agents at the same time) case replays in the same order
+# and at the same pace. 0: hits answer at once (fine with DL_DYNAMIC=0, where the order is fixed).
+LLM_CACHE_REPLAY_TIMING: bool = _str("DL_LLM_CACHE_REPLAY_TIMING", "1").lower() not in ("0", "false", "no", "off")
 
 MODEL_STRONG: str = _str("DL_MODEL_STRONG", "claude-sonnet-5-5")
 MODEL_FAST: str = _str("DL_MODEL_FAST", "claude-haiku-4-5-20251001")

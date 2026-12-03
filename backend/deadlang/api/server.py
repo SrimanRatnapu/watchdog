@@ -321,7 +321,7 @@ def create_app(market: Any = None, transport: Any = None, discovery: Any = None,
     # ------------------------------------------------------------------ metrics, refresh
     @app.get("/api/metrics")
     async def metrics():
-        return state["runs"].metrics()
+        return {**state["runs"].metrics(), "response_cache": llm.response_cache_stats()}
 
     @app.get("/api/market")
     async def market_view():

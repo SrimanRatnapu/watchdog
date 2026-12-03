@@ -5,6 +5,14 @@ from deadlang.marketplace.store import MarketplaceStore
 from deadlang.schemas import Listing, Seller
 
 
+@pytest.fixture(autouse=True)
+def _private_llm_cache(tmp_path, monkeypatch):
+    """No test ever reads or writes the real response cache (backend/.llm_cache.db)."""
+    from deadlang import config, llm
+    monkeypatch.setattr(config, "LLM_CACHE_FILE", tmp_path / "llm_cache.db")
+    monkeypatch.setattr(llm, "cache_fake_clients", False)
+
+
 def make_listing(id: str, seller_id: str, title: str, description: str = "", price: float = 50.0, **kw) -> Listing:
     from deadlang.textparse import item_type, stated_material
     return Listing(id=id, marketplace="manual", seller_id=seller_id, title=title, description=description,
