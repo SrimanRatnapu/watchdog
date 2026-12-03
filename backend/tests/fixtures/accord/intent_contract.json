@@ -1,0 +1,803 @@
+{
+  "contract_id": "36997a02a2539255e750d7ba700249c3ee9e0386f24aebf57780afc23360746a",
+  "created_at": "2026-12-03T06:02:46+00:00",
+  "inputs_hash": "f131641c6924eeda3b2ee4057992474cc5453f69ce21d0f931e438e4c4a4ffc9",
+  "source": {
+    "repo": "https://github.com/ioc-project/cognition-protocols",
+    "commit": "25b09bfbbeda08e91ffad28e8b0480c82f88ded9",
+    "script": "protocols/accord/skills/accord-initiator/scripts/accord_initiator.py",
+    "script_sha256": "d6d718d4a6035a7fd39840c50b419ed1b157c39c16cfa238d8f7bba7446b8722",
+    "model": "claude-sonnet-5-5"
+  },
+  "participants": [
+    "undercover",
+    "counsel",
+    "case_officer"
+  ],
+  "roster": [
+    {
+      "identity": "price_check",
+      "roles": [
+        "specialist: price_check"
+      ],
+      "capabilities": [
+        "price_check",
+        "Takes a listing ID; returns the price ratio against comparable sold items."
+      ],
+      "accessScopes": [
+        "deadlang-price-checker (preferred, produced by code, model none)"
+      ],
+      "holdingsSummary": "Compares a listing's price with comparable legal items."
+    },
+    {
+      "identity": "seller_inventory",
+      "roles": [
+        "specialist: seller_inventory"
+      ],
+      "capabilities": [
+        "seller_inventory",
+        "Takes a listing ID and optional seller_id; returns counts and patterns in the seller's listings."
+      ],
+      "accessScopes": [
+        "deadlang-seller-inventory (preferred, produced by code, model none)"
+      ],
+      "holdingsSummary": "Summarizes everything a seller has listed, including removed listings."
+    },
+    {
+      "identity": "linked_sellers",
+      "roles": [
+        "specialist: linked_sellers"
+      ],
+      "capabilities": [
+        "linked_sellers",
+        "Takes a listing ID; returns seller IDs linked by matching photos or text."
+      ],
+      "accessScopes": [
+        "deadlang-linked-sellers (preferred, produced by code, model none)"
+      ],
+      "holdingsSummary": "Finds other seller accounts that reuse the same photos or wording."
+    },
+    {
+      "identity": "legal_lookup",
+      "roles": [
+        "specialist: legal_lookup"
+      ],
+      "capabilities": [
+        "legal_lookup",
+        "Takes a listing ID and optional material_hypothesis; returns the species and jurisdiction rules."
+      ],
+      "accessScopes": [
+        "deadlang-legal-table (preferred, produced by code, model none)"
+      ],
+      "holdingsSummary": "Looks up the trade rules for a material where the item ships from."
+    },
+    {
+      "identity": "material_exam",
+      "roles": [
+        "specialist: material_exam"
+      ],
+      "capabilities": [
+        "material_exam",
+        "Takes a listing ID and optional image_index; returns the apparent material per photo with confidence."
+      ],
+      "accessScopes": [
+        "deadlang-examiner-thorough (preferred, produced by model, model claude-sonnet-5-5)",
+        "deadlang-examiner-quick (fallback, produced by model, model claude-haiku-4-5-20251001)"
+      ],
+      "holdingsSummary": "Examines listing photos twice and reports the material only when both looks agree."
+    },
+    {
+      "identity": "translation",
+      "roles": [
+        "specialist: translation"
+      ],
+      "capabilities": [
+        "translation",
+        "Takes a listing ID; returns the English title, description and notable phrases."
+      ],
+      "accessScopes": [
+        "deadlang-translator (preferred, produced by model, model claude-haiku-4-5-20251001)"
+      ],
+      "holdingsSummary": "Translates a non-English listing into plain English."
+    },
+    {
+      "identity": "undercover",
+      "roles": [
+        "deliberator: undercover"
+      ],
+      "capabilities": [
+        "deliberate",
+        "Takes a DeliberationTurn (evidence board, earlier posts, questions for it) and returns one StancePost with claims citing evidence IDs."
+      ],
+      "accessScopes": [
+        "deadlang-undercover (preferred, produced by model, model claude-sonnet-5-5); reads the evidence board and asks specialists"
+      ],
+      "holdingsSummary": "Reviews a case as an experienced buyer who knows prices and materials."
+    },
+    {
+      "identity": "counsel",
+      "roles": [
+        "deliberator: counsel"
+      ],
+      "capabilities": [
+        "deliberate",
+        "Takes a DeliberationTurn (evidence board, earlier posts, questions for it) and returns one StancePost with claims citing evidence IDs."
+      ],
+      "accessScopes": [
+        "deadlang-counsel (preferred, produced by model, model claude-sonnet-5-5); reads the evidence board and asks specialists"
+      ],
+      "holdingsSummary": "Reviews a case looking for the innocent explanation of a listing."
+    },
+    {
+      "identity": "case_officer",
+      "roles": [
+        "deliberator: case_officer"
+      ],
+      "capabilities": [
+        "deliberate",
+        "Takes a DeliberationTurn (evidence board, earlier posts, questions for it) and returns one StancePost with claims citing evidence IDs."
+      ],
+      "accessScopes": [
+        "deadlang-case_officer (preferred, produced by model, model claude-sonnet-5-5); reads the evidence board and asks specialists"
+      ],
+      "holdingsSummary": "Reviews a case for whether it is worth an investigator's limited time."
+    }
+  ],
+  "frame": [
+    {
+      "id": "s1",
+      "text": "Decide whether the listing is disguised elephant ivory sold under a legal-material label",
+      "support": 3,
+      "flagged_singleton": false
+    },
+    {
+      "id": "s2",
+      "text": "A price far above what the stated material sells for signals ivory",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s3",
+      "text": "Close-ups of a cut base or cross-section matter more than the title",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s4",
+      "text": "Check the seller's other items and linked sellers for the same wording",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s5",
+      "text": "Bone, resin, tagua nut and ivory as a colour name are common innocent explanations",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s6",
+      "text": "A high price alone is not proof of ivory",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s7",
+      "text": "An antique exemption may apply if the age is documented",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s8",
+      "text": "Filing needs direct evidence: a photo exam, a legal lookup and price comparables",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s9",
+      "text": "The sale must be illegal where the item ships from for anyone to act",
+      "support": 1,
+      "flagged_singleton": true
+    },
+    {
+      "id": "s10",
+      "text": "Deliver one action: file for human review, contested, watchlist, or dismiss",
+      "support": 1,
+      "flagged_singleton": true
+    }
+  ],
+  "glossary": [
+    {
+      "term": "ivory",
+      "status": "split",
+      "senses": [
+        {
+          "agents": [
+            "undercover"
+          ],
+          "definition": "elephant ivory, including pieces relabelled as bone, resin or ox bone; mammoth ivory sells the same way"
+        },
+        {
+          "agents": [
+            "counsel"
+          ],
+          "definition": "a colour name or vegetable ivory (tagua nut) unless an exam shows elephant dentine"
+        },
+        {
+          "agents": [
+            "case_officer"
+          ],
+          "definition": "elephant ivory as a protected material under CITES and state bans; mammoth handled separately"
+        }
+      ]
+    },
+    {
+      "term": "bone",
+      "status": "agreed",
+      "senses": [
+        {
+          "agents": [
+            "undercover",
+            "counsel",
+            "case_officer"
+          ],
+          "definition": "cattle or camel bone, a legal material, and the usual cover label for ivory"
+        }
+      ]
+    },
+    {
+      "term": "coded_listing",
+      "status": "split",
+      "senses": [
+        {
+          "agents": [
+            "undercover"
+          ],
+          "definition": "a listing that avoids the word ivory but signals it to buyers through price, close-ups and code words"
+        },
+        {
+          "agents": [
+            "counsel"
+          ],
+          "definition": "only a listing whose wording has no innocent reading; a colour word is not code"
+        },
+        {
+          "agents": [
+            "case_officer"
+          ],
+          "definition": "a listing that matches a known disguise pattern: legal-material label, ivory price, cut-surface close-ups"
+        }
+      ]
+    },
+    {
+      "term": "seller_network",
+      "status": "agreed",
+      "senses": [
+        {
+          "agents": [
+            "undercover",
+            "counsel",
+            "case_officer"
+          ],
+          "definition": "other seller accounts that reuse this seller's photos or wording"
+        }
+      ]
+    },
+    {
+      "term": "review",
+      "status": "split",
+      "senses": [
+        {
+          "agents": [
+            "undercover",
+            "case_officer"
+          ],
+          "definition": "the three-agent case review of one listing"
+        },
+        {
+          "agents": [
+            "counsel"
+          ],
+          "definition": "a human reviewer looking at a contested case"
+        }
+      ]
+    },
+    {
+      "term": "antique",
+      "status": "split",
+      "senses": [
+        {
+          "agents": [
+            "undercover"
+          ],
+          "definition": "a selling word put in the title to make a high price look normal; a piece called antique is usually new or unknown age"
+        },
+        {
+          "agents": [
+            "counsel"
+          ],
+          "definition": "at least 100 years old, so the ESA antique exemption may cover it even when the seller has no paperwork yet"
+        },
+        {
+          "agents": [
+            "case_officer"
+          ],
+          "definition": "proven 100 years old by documents an agency would accept; without them we treat the item as modern"
+        }
+      ]
+    },
+    {
+      "term": "price_ratio",
+      "status": "agreed",
+      "senses": [
+        {
+          "agents": [
+            "undercover",
+            "counsel",
+            "case_officer"
+          ],
+          "definition": "listing price divided by what comparable sold items of the stated material fetch, e.g. 12x for bone"
+        }
+      ]
+    },
+    {
+      "term": "file",
+      "status": "split",
+      "senses": [
+        {
+          "agents": [
+            "undercover"
+          ],
+          "definition": "hand the listing to investigators because a buyer would read it as ivory"
+        },
+        {
+          "agents": [
+            "counsel"
+          ],
+          "definition": "an accusation against a seller; only with direct evidence, since a wrong one harms an honest person"
+        },
+        {
+          "agents": [
+            "case_officer"
+          ],
+          "definition": "open a case a platform, agency or customs officer can act on this week"
+        }
+      ]
+    }
+  ],
+  "objective": {
+    "criteria": [
+      {
+        "clause": "material is elephant ivory",
+        "criterion": "photos show elephant ivory features such as Schreger lines",
+        "verifier": "material_exam",
+        "covers": [
+          "material is elephant ivory"
+        ]
+      },
+      {
+        "clause": "price is inconsistent with the stated material",
+        "criterion": "price ratio far above comparable items of the stated material",
+        "verifier": "price_check",
+        "covers": [
+          "price is inconsistent with the stated material"
+        ]
+      },
+      {
+        "clause": "sale is illegal where it happens",
+        "criterion": "trade rules ban this material where the item ships from",
+        "verifier": "legal_lookup",
+        "covers": [
+          "sale is illegal where it happens"
+        ]
+      },
+      {
+        "clause": "seller is linked to other suspicious sellers",
+        "criterion": "other sellers reuse this listing's photos or wording",
+        "verifier": "linked_sellers",
+        "covers": [
+          "seller is linked to other suspicious sellers"
+        ]
+      },
+      {
+        "clause": "item qualifies for an antique exemption",
+        "criterion": "listing shows dated paperwork meeting the 100-year antique rule",
+        "verifier": "counsel",
+        "covers": [
+          "item qualifies for an antique exemption"
+        ]
+      }
+    ],
+    "owners": {
+      "what material the item in the photos is": "material_exam",
+      "the price ratio against comparable sold items of the stated material": "price_check",
+      "the trade rules for the material where the item ships from": "legal_lookup",
+      "other seller accounts that reuse the same photos or wording": "linked_sellers",
+      "the seller's other and removed listings": "seller_inventory",
+      "the English meaning of any non-English listing text": "translation",
+      "what a buyer would pay for the item if it were ivory": "undercover",
+      "the innocent explanations common for this kind of item": "counsel",
+      "how much investigator time the team has and what it can act on": "case_officer"
+    }
+  },
+  "gaps": [
+    {
+      "kind": "knowledge",
+      "item": "documented age or provenance of the item"
+    }
+  ],
+  "flags": [
+    "ambiguous_term: ivory",
+    "ambiguous_term: coded_listing",
+    "ambiguous_term: review",
+    "ambiguous_term: antique",
+    "ambiguous_term: file",
+    "uncovered_atom: documented age or provenance of the item"
+  ],
+  "locked": {
+    "status": "INTENT-LOCKED",
+    "roster": [
+      {
+        "identity": "price_check",
+        "roles": [
+          "specialist: price_check"
+        ],
+        "capabilities": [
+          "price_check",
+          "Takes a listing ID; returns the price ratio against comparable sold items."
+        ],
+        "accessScopes": [
+          "deadlang-price-checker (preferred, produced by code, model none)"
+        ],
+        "holdingsSummary": "Compares a listing's price with comparable legal items."
+      },
+      {
+        "identity": "seller_inventory",
+        "roles": [
+          "specialist: seller_inventory"
+        ],
+        "capabilities": [
+          "seller_inventory",
+          "Takes a listing ID and optional seller_id; returns counts and patterns in the seller's listings."
+        ],
+        "accessScopes": [
+          "deadlang-seller-inventory (preferred, produced by code, model none)"
+        ],
+        "holdingsSummary": "Summarizes everything a seller has listed, including removed listings."
+      },
+      {
+        "identity": "linked_sellers",
+        "roles": [
+          "specialist: linked_sellers"
+        ],
+        "capabilities": [
+          "linked_sellers",
+          "Takes a listing ID; returns seller IDs linked by matching photos or text."
+        ],
+        "accessScopes": [
+          "deadlang-linked-sellers (preferred, produced by code, model none)"
+        ],
+        "holdingsSummary": "Finds other seller accounts that reuse the same photos or wording."
+      },
+      {
+        "identity": "legal_lookup",
+        "roles": [
+          "specialist: legal_lookup"
+        ],
+        "capabilities": [
+          "legal_lookup",
+          "Takes a listing ID and optional material_hypothesis; returns the species and jurisdiction rules."
+        ],
+        "accessScopes": [
+          "deadlang-legal-table (preferred, produced by code, model none)"
+        ],
+        "holdingsSummary": "Looks up the trade rules for a material where the item ships from."
+      },
+      {
+        "identity": "material_exam",
+        "roles": [
+          "specialist: material_exam"
+        ],
+        "capabilities": [
+          "material_exam",
+          "Takes a listing ID and optional image_index; returns the apparent material per photo with confidence."
+        ],
+        "accessScopes": [
+          "deadlang-examiner-thorough (preferred, produced by model, model claude-sonnet-5-5)",
+          "deadlang-examiner-quick (fallback, produced by model, model claude-haiku-4-5-20251001)"
+        ],
+        "holdingsSummary": "Examines listing photos twice and reports the material only when both looks agree."
+      },
+      {
+        "identity": "translation",
+        "roles": [
+          "specialist: translation"
+        ],
+        "capabilities": [
+          "translation",
+          "Takes a listing ID; returns the English title, description and notable phrases."
+        ],
+        "accessScopes": [
+          "deadlang-translator (preferred, produced by model, model claude-haiku-4-5-20251001)"
+        ],
+        "holdingsSummary": "Translates a non-English listing into plain English."
+      },
+      {
+        "identity": "undercover",
+        "roles": [
+          "deliberator: undercover"
+        ],
+        "capabilities": [
+          "deliberate",
+          "Takes a DeliberationTurn (evidence board, earlier posts, questions for it) and returns one StancePost with claims citing evidence IDs."
+        ],
+        "accessScopes": [
+          "deadlang-undercover (preferred, produced by model, model claude-sonnet-5-5); reads the evidence board and asks specialists"
+        ],
+        "holdingsSummary": "Reviews a case as an experienced buyer who knows prices and materials."
+      },
+      {
+        "identity": "counsel",
+        "roles": [
+          "deliberator: counsel"
+        ],
+        "capabilities": [
+          "deliberate",
+          "Takes a DeliberationTurn (evidence board, earlier posts, questions for it) and returns one StancePost with claims citing evidence IDs."
+        ],
+        "accessScopes": [
+          "deadlang-counsel (preferred, produced by model, model claude-sonnet-5-5); reads the evidence board and asks specialists"
+        ],
+        "holdingsSummary": "Reviews a case looking for the innocent explanation of a listing."
+      },
+      {
+        "identity": "case_officer",
+        "roles": [
+          "deliberator: case_officer"
+        ],
+        "capabilities": [
+          "deliberate",
+          "Takes a DeliberationTurn (evidence board, earlier posts, questions for it) and returns one StancePost with claims citing evidence IDs."
+        ],
+        "accessScopes": [
+          "deadlang-case_officer (preferred, produced by model, model claude-sonnet-5-5); reads the evidence board and asks specialists"
+        ],
+        "holdingsSummary": "Reviews a case for whether it is worth an investigator's limited time."
+      }
+    ],
+    "problem_frame": [
+      {
+        "id": "s1",
+        "text": "Decide whether the listing is disguised elephant ivory sold under a legal-material label",
+        "support": 3,
+        "flagged_singleton": false
+      },
+      {
+        "id": "s2",
+        "text": "A price far above what the stated material sells for signals ivory",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s3",
+        "text": "Close-ups of a cut base or cross-section matter more than the title",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s4",
+        "text": "Check the seller's other items and linked sellers for the same wording",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s5",
+        "text": "Bone, resin, tagua nut and ivory as a colour name are common innocent explanations",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s6",
+        "text": "A high price alone is not proof of ivory",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s7",
+        "text": "An antique exemption may apply if the age is documented",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s8",
+        "text": "Filing needs direct evidence: a photo exam, a legal lookup and price comparables",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s9",
+        "text": "The sale must be illegal where the item ships from for anyone to act",
+        "support": 1,
+        "flagged_singleton": true
+      },
+      {
+        "id": "s10",
+        "text": "Deliver one action: file for human review, contested, watchlist, or dismiss",
+        "support": 1,
+        "flagged_singleton": true
+      }
+    ],
+    "glossary": [
+      {
+        "term": "ivory",
+        "status": "flagged",
+        "variants": [
+          {
+            "agent": "undercover",
+            "definition": "elephant ivory, including pieces relabelled as bone, resin or ox bone; mammoth ivory sells the same way"
+          },
+          {
+            "agent": "counsel",
+            "definition": "a colour name or vegetable ivory (tagua nut) unless an exam shows elephant dentine"
+          },
+          {
+            "agent": "case_officer",
+            "definition": "elephant ivory as a protected material under CITES and state bans; mammoth handled separately"
+          }
+        ]
+      },
+      {
+        "term": "bone",
+        "status": "agreed",
+        "definition": "cattle or camel bone, a legal material, and the usual cover label for ivory",
+        "agents": [
+          "undercover",
+          "counsel",
+          "case_officer"
+        ]
+      },
+      {
+        "term": "coded_listing",
+        "status": "flagged",
+        "variants": [
+          {
+            "agent": "undercover",
+            "definition": "a listing that avoids the word ivory but signals it to buyers through price, close-ups and code words"
+          },
+          {
+            "agent": "counsel",
+            "definition": "only a listing whose wording has no innocent reading; a colour word is not code"
+          },
+          {
+            "agent": "case_officer",
+            "definition": "a listing that matches a known disguise pattern: legal-material label, ivory price, cut-surface close-ups"
+          }
+        ]
+      },
+      {
+        "term": "seller_network",
+        "status": "agreed",
+        "definition": "other seller accounts that reuse this seller's photos or wording",
+        "agents": [
+          "undercover",
+          "counsel",
+          "case_officer"
+        ]
+      },
+      {
+        "term": "review",
+        "status": "flagged",
+        "variants": [
+          {
+            "agent": "undercover",
+            "definition": "the three-agent case review of one listing"
+          },
+          {
+            "agent": "case_officer",
+            "definition": "the three-agent case review of one listing"
+          },
+          {
+            "agent": "counsel",
+            "definition": "a human reviewer looking at a contested case"
+          }
+        ]
+      },
+      {
+        "term": "antique",
+        "status": "flagged",
+        "variants": [
+          {
+            "agent": "undercover",
+            "definition": "a selling word put in the title to make a high price look normal; a piece called antique is usually new or unknown age"
+          },
+          {
+            "agent": "counsel",
+            "definition": "at least 100 years old, so the ESA antique exemption may cover it even when the seller has no paperwork yet"
+          },
+          {
+            "agent": "case_officer",
+            "definition": "proven 100 years old by documents an agency would accept; without them we treat the item as modern"
+          }
+        ]
+      },
+      {
+        "term": "price_ratio",
+        "status": "agreed",
+        "definition": "listing price divided by what comparable sold items of the stated material fetch, e.g. 12x for bone",
+        "agents": [
+          "undercover",
+          "counsel",
+          "case_officer"
+        ]
+      },
+      {
+        "term": "file",
+        "status": "flagged",
+        "variants": [
+          {
+            "agent": "undercover",
+            "definition": "hand the listing to investigators because a buyer would read it as ivory"
+          },
+          {
+            "agent": "counsel",
+            "definition": "an accusation against a seller; only with direct evidence, since a wrong one harms an honest person"
+          },
+          {
+            "agent": "case_officer",
+            "definition": "open a case a platform, agency or customs officer can act on this week"
+          }
+        ]
+      }
+    ],
+    "verifiable_objective": {
+      "owners": {
+        "what material the item in the photos is": "material_exam",
+        "the price ratio against comparable sold items of the stated material": "price_check",
+        "the trade rules for the material where the item ships from": "legal_lookup",
+        "other seller accounts that reuse the same photos or wording": "linked_sellers",
+        "the seller's other and removed listings": "seller_inventory",
+        "the English meaning of any non-English listing text": "translation",
+        "what a buyer would pay for the item if it were ivory": "undercover",
+        "the innocent explanations common for this kind of item": "counsel",
+        "how much investigator time the team has and what it can act on": "case_officer"
+      },
+      "uncovered": [
+        "documented age or provenance of the item"
+      ],
+      "checks": [
+        {
+          "atom": "material is elephant ivory",
+          "criterion": "photos show elephant ivory features such as Schreger lines",
+          "assigned_to": "material_exam"
+        },
+        {
+          "atom": "price is inconsistent with the stated material",
+          "criterion": "price ratio far above comparable items of the stated material",
+          "assigned_to": "price_check"
+        },
+        {
+          "atom": "sale is illegal where it happens",
+          "criterion": "trade rules ban this material where the item ships from",
+          "assigned_to": "legal_lookup"
+        },
+        {
+          "atom": "seller is linked to other suspicious sellers",
+          "criterion": "other sellers reuse this listing's photos or wording",
+          "assigned_to": "linked_sellers"
+        },
+        {
+          "atom": "item qualifies for an antique exemption",
+          "criterion": "listing shows dated paperwork meeting the 100-year antique rule",
+          "assigned_to": "counsel"
+        }
+      ]
+    },
+    "flagged_items": [
+      "ambiguous_term: ivory",
+      "ambiguous_term: coded_listing",
+      "ambiguous_term: review",
+      "ambiguous_term: antique",
+      "ambiguous_term: file",
+      "uncovered_atom: documented age or provenance of the item"
+    ]
+  }
+}

@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from deadlang import config, lenient, llm, untrusted
+from deadlang.cognition import accord
 from deadlang.evidence.board import render_evidence
 from deadlang.schemas import AgentName, DeliberationTurn, Evidence, StancePost
 
@@ -62,6 +63,9 @@ def build_user_message(turn: DeliberationTurn) -> str:
         "# What the other agents have said so far (including earlier in this round)\n"
         + ("\n".join(render_post(p) for p in turn.transcript) or "Nothing yet. You are speaking first."),
     ]
+    if turn.intent_brief:
+        parts.insert(1, f"# Shared intent (ACCORD Intent Contract {accord.brief_id(turn.intent_brief)})\n"
+                        + turn.intent_brief)
     if turn.questions_for_you:
         parts.append("# Questions for you\n" + "\n".join(f"- {q.asker.replace("_", " ").title()} asks: {q.question}"
                                                          for q in turn.questions_for_you))
