@@ -14,7 +14,7 @@ const ACTION_LABEL: Record<ConcordAction, string> = {
   DISMISS: "Dismiss",
 };
 
-// What the published unanimity rule would have done, as a clause: "The unanimity rule alone would have …".
+// What the unanimity rule on the final debate positions, without the closing call, would have done, as a clause.
 const RULE_WOULD: Record<Outcome, string> = {
   FILE: "prepared a tip on this",
   CONTESTED: "sent this to a human as contested",
@@ -89,7 +89,7 @@ function Frame({ children, live = false }: { children: React.ReactNode; live?: b
 
 function RuleLine({ rule, actual }: { rule: Outcome; actual: Outcome }) {
   if (rule === actual) return null;
-  return <p className="text-muted [text-wrap:pretty]">The unanimity rule alone would have {RULE_WOULD[rule]}.</p>;
+  return <p className="text-muted [text-wrap:pretty]">The unanimity rule on the final debate positions, without the closing call, would have {RULE_WOULD[rule]}.</p>;
 }
 
 function Winner({ candidate, action, title }: { candidate: string; action: ConcordAction | null; title: string }) {
@@ -102,13 +102,23 @@ function Winner({ candidate, action, title }: { candidate: string; action: Conco
   );
 }
 
+// A certified dismissal held back for a person: who ended the evidence review on file.
+function GuardLine({ d, finals }: { d: DispositionT; finals?: CaseFile["final_positions"] }) {
+  if (d.guard !== "dismiss_over_file_stance") return null;
+  const names = (finals ?? []).filter((p) => p.stance === "file" && !p.abstained && p.agent in AGENTS).map((p) => AGENTS[p.agent].label);
+  const who = names.length > 0 ? `${list(names)} ended` : "An agent ended";
+  return <p className="font-semibold text-amber-ink [text-wrap:pretty]">CONCORD certified dismissal, but {who} the evidence review on file, so a person decides.</p>;
+}
+
 // The finished run, from the case file.
-export function DispositionResult({ d }: { d: DispositionT }) {
+export function DispositionResult({ d, finals }: { d: DispositionT; finals?: CaseFile["final_positions"] }) {
   const below = Object.entries(d.shortfall).filter((e): e is [AgentName, number] => e[0] in AGENTS && typeof e[1] === "number")
     .sort((x, y) => y[1] - x[1]);
   const scoresLabel = `Each agent's satisfaction with the ${d.outcome === "SUCCESS" ? "chosen" : "closest"} option, floor ${f2(d.floor)}`;
   let headline: React.ReactNode;
-  if (d.outcome === "SUCCESS") {
+  if (d.outcome === "SUCCESS" && d.report_status !== "confirmed") {
+    headline = <>The CONCORD result was not confirmed by every agent, so this goes to a human</>;
+  } else if (d.outcome === "SUCCESS") {
     headline = <>Certified by CONCORD: every agent at or above {f2(d.floor)}</>;
   } else if (d.outcome === "BEST_EFFORT" && below.length > 0) {
     const [first, ...rest] = below;
@@ -118,21 +128,22 @@ export function DispositionResult({ d }: { d: DispositionT }) {
   } else {
     headline = <>CONCORD could not finish, so this goes to a human</>;
   }
-  const ok = d.outcome === "SUCCESS";
+  const ok = d.outcome === "SUCCESS" && d.report_status === "confirmed" && !d.guard;
   return (
     <Frame>
       <p className={`flex items-start gap-2.5 text-lg font-semibold leading-snug [text-wrap:pretty] ${ok ? "text-green" : "text-amber-ink"}`}>
         <span className="mt-0.5 shrink-0"><Icon name={ok ? "check" : "contested"} size={20} /></span>
         <span>{headline}</span>
       </p>
+      <GuardLine d={d} finals={finals} />
       {d.outcome === "ABORTED" && d.reason && <p className="text-muted [text-wrap:pretty]">Why: {readableReason(d.reason)}</p>}
-      {d.winner && <Winner candidate={d.winner.candidate} action={d.winner.action} title={ok ? "Chosen action" : "Closest option (not certified)"} />}
+      {d.winner && <Winner candidate={d.winner.candidate} action={d.winner.action} title={d.outcome === "SUCCESS" ? "Chosen action" : "Closest option (not certified)"} />}
       <ScoreBars scores={d.satisfaction} floor={d.floor} label={scoresLabel} />
       <p className="mono text-muted">
-        {d.rounds} of {d.bound.rounds} rounds · {d.candidates_count} of {d.bound.candidates} candidates · {d.model_calls} model calls
+        {d.rounds} of {d.bound.rounds} repair rounds · {d.candidates_count} of {d.bound.candidates} candidates · {d.model_calls} model calls
       </p>
       {d.report_status === "confirmed"
-        ? <p className="flex items-center gap-2 text-green"><Icon name="check" size={16} />Results confirmed by every agent</p>
+        ? <p className="flex items-center gap-2 text-green"><Icon name="check" size={16} />Each agent computed the result and the results match</p>
         : d.outcome !== "ABORTED" && <p className="text-muted">Results not confirmed across agents ({d.report_status})</p>}
       <RuleLine rule={d.rule_outcome} actual={d.case_outcome} />
     </Frame>
@@ -145,7 +156,7 @@ function DispositionLive({ c }: { c: ConcordLive }) {
   const shown = c.result?.winner ? { candidate: c.result.winner.candidate, scores: c.result.satisfaction } : ahead;
   const roundText = c.round === null ? "Agents are proposing options"
     : c.round === 0 ? `Opening proposals scored · ${c.candidates.length} of ${c.bound.candidates} candidates`
-    : `Round ${c.round} of ${c.bound.rounds} · ${c.candidates.length} of ${c.bound.candidates} candidates`;
+    : `Repair round ${c.round} of ${c.bound.rounds} · ${c.candidates.length} of ${c.bound.candidates} candidates`;
   const repairNext = !c.result && c.bottleneck && c.worst_off !== null && c.round !== null && c.round < c.bound.rounds && c.worst_off < c.floor;
   return (
     <Frame live>
@@ -175,7 +186,7 @@ export function NoDisposition({ caseFile }: { caseFile: CaseFile }) {
 // Case view: live progress while CONCORD runs, then the result from the case file.
 export function DispositionPanel({ state }: { state: CaseState }) {
   const d = state.caseFile?.disposition;
-  if (d) return <DispositionResult d={d} />;
+  if (d) return <DispositionResult d={d} finals={state.caseFile?.final_positions} />;
   if (state.caseFile) return state.caseFile.stop_reason === "unanimous" ? null : <div className="px-5"><NoDisposition caseFile={state.caseFile} /></div>;
   if (state.concord) return <DispositionLive c={state.concord} />;
   return null;

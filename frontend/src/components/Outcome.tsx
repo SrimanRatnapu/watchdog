@@ -21,7 +21,9 @@ export function Outcome({ state, onOpenCaseFile }: { state: CaseState; onOpenCas
         <span className={`display flex min-w-0 items-center gap-3 text-2xl ${look.text}`}><Icon name={look.icon} size={26} />{OUTCOME_LABEL[cf.outcome]}</span>
         <button onClick={onOpenCaseFile} className="press min-h-9 shrink-0 bg-ink px-3 py-1 font-semibold text-surface hover:bg-cobalt">Open case file</button>
       </div>
-      {cf.stop_reason !== "max_rounds" && <p className="text-base text-muted [text-wrap:pretty]">{STOP_REASON_TEXT[cf.stop_reason]}</p>}
+      {cf.disposition
+        ? <p className="text-base text-muted [text-wrap:pretty]">Decided with CONCORD</p>
+        : cf.stop_reason !== "max_rounds" && <p className="text-base text-muted [text-wrap:pretty]">{STOP_REASON_TEXT[cf.stop_reason]}</p>}
     </div> : <span className="text-red">Spending limit reached: {state.budgetExceeded}</span>}
   </div>;
 }

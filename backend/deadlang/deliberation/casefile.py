@@ -30,6 +30,13 @@ def disposition_lines(d: Disposition | None) -> list[str]:
     """How CONCORD decided the action, in plain words; a best effort names who fell short and by how much."""
     if d is None:
         return []
+    if d.outcome == "SUCCESS" and d.winner and d.report_status != "confirmed":
+        return [f"CONCORD reached {d.winner.candidate}, but {d.reason or 'its result was not confirmed'}; the case is "
+                "sent to a human."]
+    if d.outcome == "SUCCESS" and d.winner and d.guard == "dismiss_over_file_stance":
+        return [f"CONCORD certified dismissal ({d.winner.candidate}), but an agent ended the evidence review on file, so "
+                "the case is sent to a human: a dismissal closes a case with no human, and certification covers agreement, "
+                "not correctness."]
     if d.outcome == "SUCCESS" and d.winner:
         return [f"Action decided with CONCORD: {d.winner.candidate} (every agent at or above the {d.floor:.2f} floor; "
                 f"lowest {d.worst_off:.2f})."]

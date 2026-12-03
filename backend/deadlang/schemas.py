@@ -156,11 +156,11 @@ class ConcordBound(BaseModel):
     """CONCORD's worst case for a run, computable before it opens."""
     agents: int
     budget: int
-    rounds: int
+    rounds: int                               # repair rounds (= B)
     candidates: int
     evaluations: int
     model_calls: int
-    driver_model_calls: int                   # our own ceiling: one call per task, plus one repair attempt each
+    driver_model_calls: int                   # this driver's enforced ceiling: one call per task, plus one retry each
 
 class Disposition(BaseModel):
     """How CONCORD decided the action for a case. Numbers are normalized 0..1."""
@@ -177,13 +177,14 @@ class Disposition(BaseModel):
     shortfall: dict[str, float] = Field(default_factory=dict)      # agents below the floor, and by how much
     budget: int
     eps: float
-    rounds: int = 0                           # repair rounds used
+    rounds: int = 0                           # repair rounds used (the spec's `rounds`; B caps them)
     candidates_count: int = 0
     model_calls: int = 0                      # CONCORD model calls made, repair attempts included
     bound: ConcordBound
     report_status: str                        # "confirmed", "disputed", "aborted", ... (from a participant's report)
-    reason: Optional[str] = None              # why the run ended without a result, when it did
-    rule_outcome: Outcome                     # what the published rule would have said, for comparison
+    reason: Optional[str] = None              # why the run gave no action: aborted, or its result not confirmed
+    guard: Optional[str] = None               # "dismiss_over_file_stance": a certified DISMISS sent to a human instead
+    rule_outcome: Outcome                     # the unanimity rule on the final debate positions, without the closing call
     message_count: int = 0                    # CONCORD wire messages exchanged
     wire_log: list[str] = Field(default_factory=list, exclude=True)   # the messages themselves, for audit; not in the case file JSON
 

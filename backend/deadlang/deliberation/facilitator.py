@@ -116,7 +116,8 @@ class Facilitator:
             "requested_by": requested_by, "candidates": list(sel.candidates)})
 
     async def _run_specialist(self, st: CaseState, capability: Capability, params: dict[str, Any],
-                              requested_by: Requester, question: str = "") -> None:
+                              requested_by: Requester, question: str = "", sink: list | None = None) -> None:
+        """Run one specialist. Its evidence goes on the board at once, or into `sink` for the caller to add in order."""
         st.attempted.add(capability)
         tried: set[str] = set()
         sel = await self.discovery.select(capability, exclude=tried)
@@ -130,7 +131,10 @@ class Facilitator:
                 case_id=st.case_id, listing_id=st.listing.id, capability=capability, question=question, params=params))
             if reply.ok:
                 for draft in reply.drafts:
-                    self._add(st, draft, requested_by)
+                    if sink is None:
+                        self._add(st, draft, requested_by)
+                    else:
+                        sink.append((draft, requested_by))
                 return
             err = reply.error or ""
             if err == "listing_removed":
@@ -426,7 +430,19 @@ class Facilitator:
         caps: list[Capability] = ["price_check", "seller_inventory", "linked_sellers", "legal_lookup", "material_exam"]
         if listing.language != "en":
             caps.append("translation")
-        await asyncio.gather(*(self._run_specialist(st, c, {}, "intake") for c in caps))
+        # The specialists run at the same time, but their evidence goes on the board in this fixed order, each as soon as
+        # it and every one before it are back. Evidence ids (E1, E2, ...) are then the same on every run of a listing,
+        # so the prompts are too: reruns hit the response cache, and replays are reproducible.
+        sinks: list[list] = [[] for _ in caps]
+        tasks = [asyncio.create_task(self._run_specialist(st, c, {}, "intake", sink=k)) for c, k in zip(caps, sinks)]
+        try:
+            for task, sink in zip(tasks, sinks):
+                await task
+                for draft, by in sink:
+                    self._add(st, draft, by)
+        finally:
+            for task in tasks:
+                task.cancel()
 
     async def run_intake(self, case_id: str, listing_id: str) -> CaseState:
         """Intake only (E0 + specialists). The eval runner computes it once and reuses it via run_case(intake=...)."""

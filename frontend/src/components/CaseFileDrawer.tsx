@@ -46,7 +46,7 @@ export function CaseFileDrawer({ caseFile, evidence, open, onClose, onOpenEviden
           <p className="-mx-5 -mt-5 bg-ink px-5 py-3 text-surface">Draft notice. Not sent.</p>
 
           {caseFile.disposition
-            ? <div className="-mx-5"><DispositionResult d={caseFile.disposition} /></div>
+            ? <div className="-mx-5"><DispositionResult d={caseFile.disposition} finals={caseFile.final_positions} /></div>
             : <Section title="How the action was decided"><NoDisposition caseFile={caseFile} /></Section>}
 
           {caseFile.tip_draft && (

@@ -25,7 +25,6 @@ import json
 import re
 import sys
 import tempfile
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -37,7 +36,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from deadlang import config, llm  # noqa: E402
 from deadlang.agntcy import discovery as discovery_mod, transport as transport_mod  # noqa: E402
 from deadlang.api.events import EventBus  # noqa: E402
-from deadlang.cognition import accord, concord as concord_mod  # noqa: E402
+from deadlang.cognition import accord  # noqa: E402
 from deadlang.deliberation.facilitator import Facilitator  # noqa: E402
 import deadlang.marketplace.client as market_mod  # noqa: E402
 from deadlang.marketplace.store import MarketplaceStore  # noqa: E402
@@ -48,7 +47,6 @@ FIXTURE_CONTRACT = ROOT / "backend" / "tests" / "fixtures" / "accord" / "intent_
 PAUSE_S = {"case.started": 0.0, "evidence.added": 0.9, "specialist.selected": 0.5, "specialist.failed": 0.8,
            "round.started": 1.6, "stance.posted": 2.4, "claim.rejected": 1.0, "listing.removed": 1.2,
            "concord.started": 2.0, "concord.round": 3.0, "concord.result": 2.4, "case.ended": 2.0}
-RUN_NS = uuid.UUID("6f1c2b0e-3d0a-4c39-9a51-7c0e5d2f8a11")     # CONCORD run ids derived from the case id: re-runs match
 
 IVORY = {"material": "elephant_ivory", "confidence": 0.8, "best_region": "flat back of the carving",
          "visible_features": ["cross-hatched grain lines on the back", "warm, slightly translucent surface"]}
@@ -312,7 +310,8 @@ def concord_answer(script: dict, agent: str, kind: str, user: str, schema: dict)
         return {"raw_reject": 0, "raw_ideal": 100, "candidate": candidate, "rationale": rationale,
                 "raw": raw, "reasoning": reasoning}
     if kind == "concord_score":
-        listed = dict(re.findall(r"^candidate (\S+) \(proposed by \w+\): (FILE|REVIEW|WATCHLIST|DISMISS):", user, flags=re.M))
+        listed = dict(re.findall(r"^candidate (\S+) \(proposed by \w+\): <<<CONCORD_TEXT-[0-9a-f]+\n"
+                                 r"(FILE|REVIEW|WATCHLIST|DISMISS):", user, flags=re.M))
         scores = []
         for cid in schema["properties"]["scores"]["items"]["properties"]["id"]["enum"]:   # exactly the ids asked for
             raw, reasoning = me["scores"][listed[cid]]
@@ -432,11 +431,7 @@ async def record(name: str, listing_id: str, script: dict, market, contract) -> 
     client = ScriptedAnthropic(script, remove if script.get("remove_at_first_post") else None, facilitator.intent_brief)
     llm.set_client_for_tests(client)
     case_id = f"DEMO-{name.split('_')[0].upper()}"
-    concord_mod.uuid = NS(uuid4=lambda: uuid.uuid5(RUN_NS, case_id))      # deterministic CONCORD run id
-    try:
-        outcome = await facilitator.run_case(case_id, listing_id)
-    finally:
-        concord_mod.uuid = uuid
+    outcome = await facilitator.run_case(case_id, listing_id)     # CONCORD's run id and uuids are deterministic
     await market.reset_demo()
     d = outcome.disposition
     if "concord" in script and (d is None or d.outcome == "ABORTED"):

@@ -299,3 +299,66 @@ def test_several_processes_can_write_the_same_cache_file_at_once(tmp_path):
     assert cache.count() == 160
     assert cache.get("3-39")[0] == {"worker": 3, "i": 39, "pad": "y" * 2000}
     cache.close()
+
+
+# ---------------- CONCORD: a conflicted case decided twice ----------------
+
+PREFS = {"Undercover": {"FILE": 95, "REVIEW": 75, "WATCHLIST": 30, "DISMISS": 5},
+         "Counsel": {"FILE": 10, "REVIEW": 70, "WATCHLIST": 80, "DISMISS": 95},
+         "Case Officer": {"FILE": 60, "REVIEW": 85, "WATCHLIST": 40, "DISMISS": 30}}
+SEED = {"Undercover": "FILE", "Counsel": "DISMISS", "Case Officer": "WATCHLIST"}
+
+
+class ConcordCounting(Counting):
+    """The debate never moves (Undercover file, Counsel dismiss, Case Officer need_more), so concord mode runs CONCORD
+    through the real llm.call_json; its answers come from fixed preferences, read off the request itself."""
+
+    async def create(self, **req):
+        name = req["tools"][0]["name"]
+        if name != "post_position" and not name.startswith("concord_"):
+            return await super().create(**req)
+        self.requests.append(req)
+        system = req["system"][0]["text"] if isinstance(req["system"], list) else req["system"]
+        user = req["messages"][0]["content"]
+        who = next(k for k in PREFS if system.startswith(f"You are {k}") or system.startswith(f"You are the {k}"))
+        p = PREFS[who]
+        if name == "post_position":
+            stance = {"Undercover": "file", "Counsel": "dismiss", "Case Officer": "need_more"}[who]
+            out = {"stance": stance, "confidence": 0.7, "ready_to_close": False,
+                   "claims": [{"text": "The listing is priced at $900.", "evidence_ids": ["E0"]}]}
+        elif name == "concord_init_reply":
+            act = SEED[who]
+            out = {"raw_reject": 0, "raw_ideal": 100, "candidate": f"{act}: the plan for this listing, citing E0",
+                   "rationale": f"{who} holds that the evidence board points to {act}", "raw": p[act],
+                   "reasoning": f"from the {who} role this option rates {p[act]} against E0"}
+        elif name == "concord_score":
+            ids = req["tools"][0]["input_schema"]["properties"]["scores"]["items"]["properties"]["id"]["enum"]
+            out = {"scores": []}
+            for cid in ids:
+                act = re.search(rf"candidate {re.escape(cid)} \(proposed by \w+\): <<<CONCORD_TEXT-[0-9a-f]+\n(\w+):",
+                                user).group(1)
+                out["scores"].append({"id": cid, "raw": p[act], "reasoning": f"from the {who} role this rates {p[act]}"})
+        else:
+            out = {"candidate": "REVIEW: send the case to a human reviewer with E0", "raw": p["REVIEW"],
+                   "rationale": "a middle ground that keeps the others above the bar",
+                   "reasoning": f"raises my own rating to {p['REVIEW']} and keeps the others above"}
+        return NS(content=[NS(type="tool_use", name=name, input=out)], stop_reason="tool_use",
+                  usage=NS(input_tokens=100, output_tokens=20))
+
+
+async def test_a_concord_case_rerun_is_answered_from_the_cache_with_the_same_disposition(monkeypatch):
+    monkeypatch.setattr(config, "DISPOSITION", "concord")
+    monkeypatch.setattr(config, "CONCORD_WHEN", "conflict")
+    first, second = ConcordCounting(), ConcordCounting()
+    cf1, _ = await run_case(first, "C-1")
+    concord_calls = [r for r in first.requests if r["tools"][0]["name"].startswith("concord_")]
+    assert cf1.disposition is not None and cf1.disposition.model_calls == len(concord_calls) > 0
+    assert cf1.disposition.outcome == "SUCCESS" and cf1.disposition.winner.action == "REVIEW"
+    cf2, _ = await run_case(second, "C-2")                      # a new case id, as the API gives every POST /api/cases
+    assert second.requests == []                                # zero model calls, CONCORD's included
+    d1, d2 = cf1.disposition, cf2.disposition
+    assert d2.model_dump() == d1.model_dump() and d2.wire_log == d1.wire_log and cf2.outcome == cf1.outcome
+    other = ConcordCounting()                                   # a different listing shares no CONCORD key
+    cf3, _ = await run_case(other, "C-3", "L3")
+    assert cf3.disposition is not None and cf3.disposition.run_id != d1.run_id
+    assert len([r for r in other.requests if r["tools"][0]["name"].startswith("concord_")]) == len(concord_calls)

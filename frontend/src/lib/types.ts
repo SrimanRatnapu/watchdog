@@ -148,7 +148,8 @@ export interface Disposition {
   bound: ConcordBound;
   report_status: string;
   reason: string | null;
-  rule_outcome: Outcome;
+  guard?: string | null; // "dismiss_over_file_stance": a certified DISMISS sent to a person instead
+  rule_outcome: Outcome; // the unanimity rule on the final debate positions, without the closing call
   message_count: number;
 }
 export interface ConcordCandidate { id: string; from: AgentName; candidate: string; scores: Partial<Record<AgentName, number>> }
@@ -176,7 +177,7 @@ export interface EventPayloads {
   "concord.result": {
     run_id: string; outcome: ConcordOutcome; winner: ConcordWinner | null; case_outcome: Outcome; rule_outcome: Outcome;
     satisfaction: Partial<Record<AgentName, number>>; shortfall: Partial<Record<AgentName, number>>; rounds: number;
-    model_calls: number; message_count: number; reason: string | null;
+    model_calls: number; message_count: number; reason: string | null; guard?: string | null;
   };
 }
 export type EventType = keyof EventPayloads;
