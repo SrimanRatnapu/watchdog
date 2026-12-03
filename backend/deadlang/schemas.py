@@ -143,6 +143,49 @@ class TriageResult(BaseModel):         # what triage.screen() returns (file 00 s
 
 Outcome = Literal["FILE", "DISMISS", "CONTESTED", "WATCHLIST"]
 
+# ---------------- CONCORD disposition (deadlang/cognition/concord.py) ----------------
+ConcordAction = Literal["FILE", "REVIEW", "WATCHLIST", "DISMISS"]
+
+class ConcordWinner(BaseModel):
+    id: str                                   # "seed-counsel", "r1-undercover", ...
+    candidate: str                            # "REVIEW: send to a human reviewer ..."
+    action: Optional[ConcordAction] = None    # the action word of the candidate
+
+class ConcordBound(BaseModel):
+    """CONCORD's worst case for a run, computable before it opens."""
+    agents: int
+    budget: int
+    rounds: int
+    candidates: int
+    evaluations: int
+    model_calls: int
+    driver_model_calls: int                   # our own ceiling: one call per task, plus one repair attempt each
+
+class Disposition(BaseModel):
+    """How CONCORD decided the action for a case. Numbers are normalized 0..1."""
+    protocol: Literal["CONCORD"] = "CONCORD"
+    protocol_version: str                     # wire version (ioc_concord PROTOCOL_VERSION)
+    package_version: str                      # ioc-concord package version
+    run_id: str
+    outcome: Literal["SUCCESS", "BEST_EFFORT", "ABORTED"]
+    winner: Optional[ConcordWinner] = None
+    case_outcome: Outcome                     # what the action maps to (BEST_EFFORT and ABORTED go to a human: CONTESTED)
+    satisfaction: dict[str, float] = Field(default_factory=dict)   # each agent's score on the winner
+    floor: float                              # the satisfaction threshold every agent must clear
+    worst_off: Optional[float] = None         # the lowest satisfaction on the winner
+    shortfall: dict[str, float] = Field(default_factory=dict)      # agents below the floor, and by how much
+    budget: int
+    eps: float
+    rounds: int = 0                           # repair rounds used
+    candidates_count: int = 0
+    model_calls: int = 0                      # CONCORD model calls made, repair attempts included
+    bound: ConcordBound
+    report_status: str                        # "confirmed", "disputed", "aborted", ... (from a participant's report)
+    reason: Optional[str] = None              # why the run ended without a result, when it did
+    rule_outcome: Outcome                     # what the published rule would have said, for comparison
+    message_count: int = 0                    # CONCORD wire messages exchanged
+    wire_log: list[str] = Field(default_factory=list, exclude=True)   # the messages themselves, for audit; not in the case file JSON
+
 class CaseFile(BaseModel):
     case_id: str
     listing_id: str
@@ -156,12 +199,16 @@ class CaseFile(BaseModel):
     linked_seller_ids: list[str]
     tip_draft: Optional[str] = None       # FILE and CONTESTED only; never auto-sent
     status: Literal["awaiting_human_review", "closed"] = "awaiting_human_review"
+    disposition: Optional[Disposition] = None     # set when CONCORD decided the action
+    intent_contract_id: Optional[str] = None      # ACCORD intent contract the case was reviewed under
+    intent_gaps: list[str] = Field(default_factory=list)
+    intent_stale: bool = False
     created_at: str = Field(default_factory=now_iso)
 
 # ---------------- UI events (SSE) ----------------
 EventType = Literal["case.started", "evidence.added", "specialist.selected", "specialist.failed",
                     "round.started", "agent.thinking", "stance.posted", "claim.rejected", "listing.removed",
-                    "case.ended", "budget.exceeded"]
+                    "case.ended", "budget.exceeded", "concord.started", "concord.round", "concord.result"]
 
 class Event(BaseModel):
     seq: int

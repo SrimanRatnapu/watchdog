@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from deadlang.evidence.board import EvidenceBoard
-from deadlang.schemas import CaseFile, Listing, Outcome, Seller, StancePost
+from deadlang.schemas import CaseFile, Disposition, Listing, Outcome, Seller, StancePost
 
 ORDER = ("undercover", "counsel", "case_officer")
 
@@ -26,8 +26,24 @@ def _position(p: StancePost) -> str:
     return f"{_name(p.agent)} {p.stance} ({p.confidence:.2f})"
 
 
+def disposition_lines(d: Disposition | None) -> list[str]:
+    """How CONCORD decided the action, in plain words; a best effort names who fell short and by how much."""
+    if d is None:
+        return []
+    if d.outcome == "SUCCESS" and d.winner:
+        return [f"Action decided with CONCORD: {d.winner.candidate} (every agent at or above the {d.floor:.2f} floor; "
+                f"lowest {d.worst_off:.2f})."]
+    if d.outcome == "BEST_EFFORT":
+        short = ", ".join(f"{_name(a)} by {v:.2f}" for a, v in sorted(d.shortfall.items(), key=lambda kv: -kv[1]))
+        best = f" Best option found: {d.winner.candidate}." if d.winner else ""
+        return [f"CONCORD best effort: no option cleared the {d.floor:.2f} floor for every agent after {d.rounds} repair "
+                f"rounds. Below the floor: {short}. The disagreement is preserved and sent to a human.{best}"]
+    return [f"CONCORD ended without a result ({d.reason or 'aborted'}); the case is sent to a human."]
+
+
 def build_case_file(case_id: str, listing: Listing, seller: Seller, outcome: Outcome, rounds_used: int,
-                    stop_reason: str, final_posts: list[StancePost], board: EvidenceBoard) -> CaseFile:
+                    stop_reason: str, final_posts: list[StancePost], board: EvidenceBoard,
+                    disposition: Disposition | None = None) -> CaseFile:
     legal = [e.summary for e in board.all() if e.capability == "legal_lookup"]
     linked = _linked(board)
     ordered = sorted(final_posts, key=lambda p: ORDER.index(p.agent))
@@ -48,8 +64,9 @@ def build_case_file(case_id: str, listing: Listing, seller: Seller, outcome: Out
             "Linked sellers: " + (", ".join(f"{n} ({i})" for i, n in linked) or "none found"),
             "Legal basis: " + (" ".join(legal) or "none on the board"),
             "Positions: " + ", ".join(_position(p) for p in ordered),
+            *disposition_lines(disposition),
         ])
     return CaseFile(case_id=case_id, listing_id=listing.id, seller_id=seller.id, outcome=outcome,
                     rounds_used=rounds_used, stop_reason=stop_reason, final_positions=ordered,
                     evidence=board.all(), legal_basis=legal, linked_seller_ids=[i for i, _ in linked],
-                    tip_draft=tip)
+                    tip_draft=tip, disposition=disposition)

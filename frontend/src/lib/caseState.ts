@@ -138,5 +138,9 @@ export function reduce(state: CaseState, e: Event): CaseState {
       return { ...next, caseFile: e.payload.case_file };
     case "budget.exceeded":
       return { ...next, budgetExceeded: e.payload.detail };
+    case "concord.started":
+    case "concord.round":
+    case "concord.result":
+      return next; // CONCORD progress: not shown yet (the case file carries the disposition)
   }
 }

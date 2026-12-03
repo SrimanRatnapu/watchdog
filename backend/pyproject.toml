@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.143.0",
     "httpx>=0.28.1",
     "imagehash>=4.3.2",
+    "ioc-concord==0.2.0",
     "mcp[cli]>=1.30.0",
     "pillow>=12.3.0",
     "pydantic>=2.14.0",

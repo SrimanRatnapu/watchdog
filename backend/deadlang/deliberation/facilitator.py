@@ -1,6 +1,7 @@
 """Facilitator: referee of process. Runs intake, wakes agents, validates claims, applies published rules.
 
-It never decides an outcome; `rules.outcome` does, and the discussion ends when nobody has anything left to say.
+It never decides an outcome; `rules.outcome` does (or, in concord mode when the roles still conflict, a CONCORD run among
+the three agents: deadlang/cognition/concord.py), and the discussion ends when nobody has anything left to say.
 """
 from __future__ import annotations
 
@@ -12,17 +13,18 @@ from datetime import datetime, timezone
 from typing import Any
 
 from deadlang import config
+from deadlang.cognition.concord import run_disposition
 from deadlang.deliberation import rules
 from deadlang.deliberation.casefile import build_case_file
 from deadlang.deliberation.validator import Rejection, apply_empty_claims_rule, validate_post
 from deadlang.evidence.board import EvidenceBoard
 from deadlang.specialists.language import english_note
 from deadlang.llm import BudgetExceeded
-from deadlang.schemas import (AgentName, Capability, CaseFile, DeliberationTurn, EvidenceDraft, Listing,
+from deadlang.schemas import (AgentName, Capability, CaseFile, DeliberationTurn, Disposition, EvidenceDraft, Listing,
                               PeerQuestion, Requester, Seller, SpecialistCall, StancePost)
 
 AGENTS: tuple[AgentName, ...] = ("undercover", "counsel", "case_officer")
-DECIDER: AgentName = "case_officer"        # makes the closing call when the discussion converges or hits a limit
+DECIDER: AgentName = "case_officer"        # rule mode only: makes the closing call when the discussion converges or hits a limit
 MAX_CALLS_PER_ROUND = 3                    # specialist requests
 MAX_CALLS_PER_CASE = 6
 MAX_TURNS_PER_AGENT_PER_ROUND = 2         # dynamic mode; one at a time it is 1
@@ -64,8 +66,13 @@ class CaseState:
 
 class Facilitator:
     def __init__(self, market: Any, transport: Any, discovery: Any, bus: Any, max_rounds: int = 4,
-                 dynamic: bool | None = None, max_agent_calls: int = MAX_AGENT_CALLS_PER_CASE):
+                 dynamic: bool | None = None, max_agent_calls: int = MAX_AGENT_CALLS_PER_CASE,
+                 disposition: str | None = None, concord_when: str | None = None, concord_call: Any = None):
         self.market, self.transport, self.discovery, self.bus = market, transport, discovery, bus
+        # How the action is decided after the debate: "concord" (CONCORD among the three agents) or "rule" (the published
+        # rule with the Case Officer's closing call). Defaults come from DL_DISPOSITION and DL_CONCORD_WHEN at case time.
+        self.disposition, self.concord_when = disposition, concord_when
+        self.concord_call = concord_call                # the model call CONCORD uses; None means llm.call_json
         self.max_rounds = max_rounds                   # debate rounds
         self.dynamic = config.DYNAMIC if dynamic is None else dynamic
         self.max_agent_calls = max_agent_calls
@@ -357,6 +364,24 @@ class Facilitator:
         cleaned, _ = apply_empty_claims_rule(cleaned)
         return cleaned, rejections
 
+    # ------------------------------------------------------------------ disposition
+    def _mode(self) -> str:
+        return self.disposition or config.DISPOSITION
+
+    def _wants_concord(self, reason: str | None, stances: dict[AgentName, str]) -> bool:
+        """Concord mode runs CONCORD unless the debate ended unanimous (with DL_CONCORD_WHEN=conflict) or the token budget
+        is already spent (no tokens left to run it; the rule outcome stands)."""
+        if self._mode() != "concord" or reason == "budget":
+            return False
+        if (self.concord_when or config.CONCORD_WHEN) == "always":
+            return True
+        return not rules.is_unanimous(stances, len(stances))
+
+    async def _concord(self, st: CaseState, finals: list[StancePost], rule_outcome: str) -> Disposition:
+        return await run_disposition(
+            case_id=st.case_id, listing=st.listing, evidence=st.board.all(), final_posts=finals, rule_outcome=rule_outcome,
+            call=self.concord_call, emit=lambda kind, payload: self.bus.emit(st.case_id, kind, payload))
+
     # ------------------------------------------------------------------ case
     async def _new_state(self, case_id: str, listing_id: str) -> CaseState:
         listing = await self.market.get_listing_snapshot(listing_id)
@@ -409,8 +434,8 @@ class Facilitator:
                               ev.requested_by)
 
             reason = await self._discuss(st)
-            if reason in ("no_movement", "max_rounds"):
-                await self._close(st, reason)
+            if reason in ("no_movement", "max_rounds") and self._mode() == "rule":
+                await self._close(st, reason)               # in concord mode CONCORD replaces the closing call
         except BudgetExceeded as exc:
             self.bus.emit(case_id, "budget.exceeded", {"detail": str(exc)})
             reason = "budget"
@@ -418,10 +443,16 @@ class Facilitator:
         rounds_used = max(st.turns.values(), default=0)
         finals = [st.current.get(a) or StancePost(agent=a, round=rounds_used, stance="need_more", confidence=0.0, claims=[])
                   for a in AGENTS]
-        outcome = rules.outcome({p.agent: p.stance for p in finals if not p.abstained})   # whoever sat out does not count
+        stances = {p.agent: p.stance for p in finals if not p.abstained}    # whoever sat out does not count
+        outcome = rules.outcome(stances)
         if (reason or "max_rounds") == "max_rounds" and outcome in ("FILE", "DISMISS"):
             outcome = "WATCHLIST"   # out of rounds without agreement is never a clean FILE/DISMISS
-        case_file = build_case_file(case_id, listing, seller, outcome, rounds_used, reason or "max_rounds", finals, st.board)
+        disposition = None
+        if self._wants_concord(reason, stances):
+            disposition = await self._concord(st, finals, outcome)
+            outcome = disposition.case_outcome
+        case_file = build_case_file(case_id, listing, seller, outcome, rounds_used, reason or "max_rounds", finals, st.board,
+                                    disposition=disposition)
         self.bus.emit(case_id, "case.ended", {"case_file": case_file.model_dump(mode="json")})
         return case_file
 

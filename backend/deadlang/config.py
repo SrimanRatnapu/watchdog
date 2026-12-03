@@ -77,3 +77,19 @@ SLIM_ENDPOINT: str = _str("SLIM_ENDPOINT", "http://localhost:46357")
 SLIM_SHARED_SECRET: str = _str("SLIM_SHARED_SECRET", "deadlang-shared-secret-change-me-32chars-min")
 DIRECTORY_ADDRESS: str = _str("DIRECTORY_ADDRESS", "127.0.0.1:8888")
 AGNTCY_BROADCAST: bool = _str("DL_AGNTCY_BROADCAST", "1").lower() not in ("0", "false", "no")   # 0: one call per agent
+
+# How the action of a case is decided once the evidence debate is over (see deadlang/cognition/concord.py).
+#   concord: the three agents run CONCORD on the action (FILE / REVIEW / WATCHLIST / DISMISS); the Case Officer's closing
+#            call is not used. rule: the published rule over final stances, with the Case Officer's closing call (as before).
+DISPOSITION: str = _str("DL_DISPOSITION", "concord").lower()
+if DISPOSITION not in ("concord", "rule"):
+    DISPOSITION = "concord"
+# conflict: run CONCORD only when the debate did not end unanimous. always: run it on every case.
+CONCORD_WHEN: str = _str("DL_CONCORD_WHEN", "conflict").lower()
+if CONCORD_WHEN not in ("conflict", "always"):
+    CONCORD_WHEN = "conflict"
+CONCORD_FLOOR: float = _float("DL_CONCORD_FLOOR", 0.6, 0.01, 1.0)      # satisfaction every agent must clear
+try:
+    CONCORD_BUDGET: int = max(1, min(_int("DL_CONCORD_BUDGET", 4), 20))   # repair rounds
+except ValueError:
+    CONCORD_BUDGET = 4
