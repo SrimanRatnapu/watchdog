@@ -1,6 +1,7 @@
 """Shared marketplace fixtures for Person A's tests."""
 import pytest
 
+from deadlang import config
 from deadlang.marketplace.store import MarketplaceStore
 from deadlang.schemas import Listing, Seller
 
@@ -28,3 +29,11 @@ def store() -> MarketplaceStore:
          make_listing("L4", "S3", "Carved bone netsuke rat", "old bone netsuke", 880.0,
                       status="hidden", relist_of="L1")],
         [make_seller("S1"), make_seller("S2"), make_seller("S3")])
+
+
+@pytest.fixture(autouse=True)
+def _rule_disposition(monkeypatch):
+    """The suite written before CONCORD tests the published rule with the Case Officer's closing call, and a CONCORD run in
+    a test with no fake model would reach the real API. So tests run in rule mode unless they ask for concord
+    (tests/test_concord.py does, with a fake model)."""
+    monkeypatch.setattr(config, "DISPOSITION", "rule")

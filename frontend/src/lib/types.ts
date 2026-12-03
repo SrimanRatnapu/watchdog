@@ -113,8 +113,45 @@ export interface CaseFile {
   linked_seller_ids: string[];
   tip_draft: string | null;
   status: "awaiting_human_review" | "closed";
+  disposition?: Disposition | null; // set when CONCORD decided the action
+  intent_contract_id?: string | null;
+  intent_gaps?: string[];
+  intent_stale?: boolean;
   created_at: string;
 }
+
+// ---- CONCORD disposition (backend/deadlang/cognition/concord.py); scores are normalized 0..1 ----
+export type ConcordAction = "FILE" | "REVIEW" | "WATCHLIST" | "DISMISS";
+export type ConcordOutcome = "SUCCESS" | "BEST_EFFORT" | "ABORTED";
+export interface ConcordWinner { id: string; candidate: string; action: ConcordAction | null }
+export interface ConcordBound {
+  agents: number; budget: number; rounds: number; candidates: number; evaluations: number; model_calls: number;
+  driver_model_calls: number;
+}
+export interface Disposition {
+  protocol: "CONCORD";
+  protocol_version: string;
+  package_version: string;
+  run_id: string;
+  outcome: ConcordOutcome;
+  winner: ConcordWinner | null;
+  case_outcome: Outcome;
+  satisfaction: Partial<Record<AgentName, number>>;
+  floor: number;
+  worst_off: number | null;
+  shortfall: Partial<Record<AgentName, number>>;
+  budget: number;
+  eps: number;
+  rounds: number;
+  candidates_count: number;
+  model_calls: number;
+  bound: ConcordBound;
+  report_status: string;
+  reason: string | null;
+  rule_outcome: Outcome;
+  message_count: number;
+}
+export interface ConcordCandidate { id: string; from: AgentName; candidate: string; scores: Partial<Record<AgentName, number>> }
 
 // ---- Events (file 01 §4.7) ----
 export interface EventPayloads {
@@ -129,6 +166,18 @@ export interface EventPayloads {
   "listing.removed": { listing_id: string; relisted_as: string | null };
   "case.ended": { case_file: CaseFile };
   "budget.exceeded": { detail: string };
+  "concord.started": {
+    run_id: string; initiator: string; participants: AgentName[]; floor: number; budget: number; eps: number;
+    bound: ConcordBound; rule_outcome: Outcome;
+  };
+  "concord.round": {
+    round: number; incumbent: string; worst_off: number; bottleneck: AgentName | null; candidates: ConcordCandidate[];
+  };
+  "concord.result": {
+    run_id: string; outcome: ConcordOutcome; winner: ConcordWinner | null; case_outcome: Outcome; rule_outcome: Outcome;
+    satisfaction: Partial<Record<AgentName, number>>; shortfall: Partial<Record<AgentName, number>>; rounds: number;
+    model_calls: number; message_count: number; reason: string | null;
+  };
 }
 export type EventType = keyof EventPayloads;
 
@@ -139,6 +188,7 @@ export type Event = {
 export const EVENT_TYPES: EventType[] = [
   "case.started", "evidence.added", "specialist.selected", "specialist.failed", "round.started",
   "agent.thinking", "stance.posted", "claim.rejected", "listing.removed", "case.ended", "budget.exceeded",
+  "concord.started", "concord.round", "concord.result",
 ];
 
 // ---- REST shapes (file 01 §4.6) ----

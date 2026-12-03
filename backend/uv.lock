@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [[package]]
@@ -412,6 +412,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "imagehash" },
+    { name = "ioc-concord" },
     { name = "mcp", extra = ["cli"] },
     { name = "pillow" },
     { name = "pydantic" },
@@ -433,6 +434,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.143.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "imagehash", specifier = ">=4.3.2" },
+    { name = "ioc-concord", specifier = "==0.2.0" },
     { name = "mcp", extras = ["cli"], specifier = ">=1.30.0" },
     { name = "pillow", specifier = ">=12.3.0" },
     { name = "pydantic", specifier = ">=2.14.0" },
@@ -890,6 +892,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d1/7d/e0dae4152aca17664814c99771a87ca0ec241dd056ffe4c5e1bd6ec4c8e2/ioa_observe_sdk-1.0.41.tar.gz", hash = "sha256:2b384f6bbc690e8759eed3eab013f5d13a3be70220afab6c5c1207e1332d44bb", size = 83151, upload-time = "2026-04-08T06:44:28.303Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/13/bc/c2c62f65ba0051787029f7e1071abb457b2d8112b92c10011b92711ba911/ioa_observe_sdk-1.0.41-py3-none-any.whl", hash = "sha256:27e765fc79e63f2cc796556c5f1dcbcceac54f7903b133fe847ea4334bd3c5e9", size = 91325, upload-time = "2026-04-08T06:44:27.091Z" },
+]
+
+[[package]]
+name = "ioc-concord"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/2f/cd4c0293066feee3d8d178e31a9e68f7a2df2206a0efafd80701cdbdbda7/ioc_concord-0.2.0.tar.gz", hash = "sha256:af842e3178c594fc654ec00591eba6b430f1628127de879659c707125348cad9", size = 120573, upload-time = "2026-11-27T09:07:48.902Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f6/bd/05eecde4ece95b30e5e1376364ed110370e6dffed768b27f9c6fcd7a3914/ioc_concord-0.2.0-py3-none-any.whl", hash = "sha256:2c30aff7c50753230109c4824654b4463b4755f8b651e6fe8bc62c8a6c4f9175", size = 66148, upload-time = "2026-11-27T09:07:47.81Z" },
 ]
 
 [[package]]
