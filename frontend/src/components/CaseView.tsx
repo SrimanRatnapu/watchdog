@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useCaseEvents, type CaseSource, type Speed } from "@/lib/useCaseEvents";
 import { CaseFileDrawer } from "./CaseFileDrawer";
 import { DecodedListing } from "./DecodedListing";
+import { DispositionPanel } from "./Disposition";
 import { DemoControls } from "./DemoControls";
 import { EvidenceDrawer } from "./EvidenceDrawer";
 import { Examination } from "./Examination";
@@ -69,6 +70,7 @@ export function CaseView({ target }: { target: CaseTarget }) {
               <section aria-label="Discussion" className="min-h-0">
                 <Thread state={state} onOpen={setOpenEvidence}>
                   <Outcome state={state} onOpenCaseFile={() => setCaseFileOpen(true)} />
+                  <DispositionPanel state={state} />
                 </Thread>
               </section>
             </div>

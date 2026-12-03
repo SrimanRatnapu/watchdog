@@ -1,5 +1,6 @@
 import type {
-  AgentName, CaseFile, Capability, Evidence, Event, Listing, Requester, Seller, StancePost,
+  AgentName, CaseFile, Capability, ConcordBound, ConcordCandidate, Evidence, Event, EventPayloads, Listing, Outcome,
+  Requester, Seller, StancePost,
 } from "./types";
 
 export interface Round {
@@ -36,6 +37,22 @@ export type FeedItem =
   | { kind: "rejected"; agent: AgentName; claim_text: string; reasons: string[] }
   | { kind: "removed"; relisted_as: string | null };
 
+// A CONCORD run on the case's action, as it arrives: the latest round's incumbent and every candidate scored so far.
+export interface ConcordLive {
+  run_id: string;
+  participants: AgentName[];
+  floor: number;
+  budget: number;
+  bound: ConcordBound;
+  rule_outcome: Outcome;
+  round: number | null; // latest round reported (0 = the seed proposals)
+  incumbent: string | null; // id of the candidate currently ahead
+  worst_off: number | null;
+  bottleneck: AgentName | null;
+  candidates: ConcordCandidate[]; // in arrival order, one entry per id (a later report replaces an earlier one)
+  result: EventPayloads["concord.result"] | null;
+}
+
 export interface CaseState {
   feed: FeedItem[];
   listing: Listing | null;
@@ -49,6 +66,7 @@ export interface CaseState {
   removed: { listing_id: string; relisted_as: string | null } | null;
   caseFile: CaseFile | null;
   budgetExceeded: string | null;
+  concord: ConcordLive | null;
   lastSeq: number;
 }
 
@@ -65,6 +83,7 @@ export const initialCaseState: CaseState = {
   removed: null,
   caseFile: null,
   budgetExceeded: null,
+  concord: null,
   lastSeq: -1,
 };
 
@@ -138,9 +157,24 @@ export function reduce(state: CaseState, e: Event): CaseState {
       return { ...next, caseFile: e.payload.case_file };
     case "budget.exceeded":
       return { ...next, budgetExceeded: e.payload.detail };
-    case "concord.started":
-    case "concord.round":
+    case "concord.started": {
+      const { run_id, participants, floor, budget, bound, rule_outcome } = e.payload;
+      return {
+        ...next,
+        concord: { run_id, participants, floor, budget, bound, rule_outcome, round: null, incumbent: null, worst_off: null, bottleneck: null, candidates: [], result: null },
+      };
+    }
+    case "concord.round": {
+      if (!state.concord) return next; // a round without its start (should not happen): nothing to attach it to
+      const { round, incumbent, worst_off, bottleneck, candidates } = e.payload;
+      const merged = [...state.concord.candidates];
+      for (const c of candidates) {
+        const i = merged.findIndex((m) => m.id === c.id);
+        if (i < 0) merged.push(c); else merged[i] = c;
+      }
+      return { ...next, concord: { ...state.concord, round, incumbent, worst_off, bottleneck, candidates: merged } };
+    }
     case "concord.result":
-      return next; // CONCORD progress: not shown yet (the case file carries the disposition)
+      return state.concord ? { ...next, concord: { ...state.concord, result: e.payload } } : next;
   }
 }
