@@ -14,6 +14,13 @@ They end on one of four outcomes: likely illegal, contested, watching, or dismis
 
 [Demo video](https://youtu.be/Vn_vT54s7Kw)
 
+## Cognition protocols (Cisco Outshift)
+
+Watchdog uses Outshift's **ACCORD** to fix what the agents mean before any case (an Intent Contract: shared terms,
+who verifies what, and what no one can verify) and **CONCORD** (`ioc-concord`) to decide the action when the agents
+still disagree. Every role must clear a satisfaction floor, or the case goes to a human naming who fell short. Design,
+limits and how to measure it: [docs/cognition-protocols.md](docs/cognition-protocols.md).
+
 ## Run it
 
 ```
