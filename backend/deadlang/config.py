@@ -93,3 +93,9 @@ try:
     CONCORD_BUDGET: int = max(1, min(_int("DL_CONCORD_BUDGET", 4), 20))   # repair rounds
 except ValueError:
     CONCORD_BUDGET = 4
+
+# ACCORD: the review team's Intent Contract (built once by scripts/build_intent_contract.py). When the file exists and
+# matches the current prompts, cards and model, its brief goes to every agent turn and its id onto every case file. A
+# stale contract is not used, and cases say so. DL_ACCORD=0 turns it off.
+ACCORD: bool = _str("DL_ACCORD", "1").lower() not in ("0", "false", "no", "off")
+INTENT_CONTRACT: Path = _path("DL_INTENT_CONTRACT", "../data/accord/intent_contract.json")

@@ -139,7 +139,13 @@ def create_app(market: Any = None, transport: Any = None, discovery: Any = None,
                     socket.create_connection((h, p), timeout=1).close()
                 except OSError:
                     problems.append(f"{name} is not reachable at {h}:{p}")
-        return {"transport": config.TRANSPORT, "problems": problems}
+        fac = state.get("facilitator")
+        if fac is not None and fac.intent_problem:
+            problems.append(fac.intent_problem)
+        intent = fac.intent if fac is not None else None
+        return {"transport": config.TRANSPORT, "problems": problems,
+                "intent_contract": ({"id": intent.contract_id, "stale": fac.intent_stale} if intent else None),
+                "disposition": config.DISPOSITION}
 
     # ------------------------------------------------------------------ listings
     @app.get("/api/listings")

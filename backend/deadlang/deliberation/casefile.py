@@ -41,9 +41,22 @@ def disposition_lines(d: Disposition | None) -> list[str]:
     return [f"CONCORD ended without a result ({d.reason or 'aborted'}); the case is sent to a human."]
 
 
+def intent_lines(contract_id: str | None, gaps: list[str], stale: bool) -> list[str]:
+    """What the tip says about the shared intent the agents worked under (ACCORD)."""
+    if not contract_id:
+        return []
+    if stale:
+        return [f"Shared intent: ACCORD contract {contract_id[:12]} is out of date and was not used."]
+    lines = [f"Shared intent: ACCORD contract {contract_id[:12]}."]
+    if gaps:
+        lines.append("Not established by this review (no agent can verify it): " + "; ".join(gaps) + ".")
+    return lines
+
+
 def build_case_file(case_id: str, listing: Listing, seller: Seller, outcome: Outcome, rounds_used: int,
                     stop_reason: str, final_posts: list[StancePost], board: EvidenceBoard,
-                    disposition: Disposition | None = None) -> CaseFile:
+                    disposition: Disposition | None = None, intent_contract_id: str | None = None,
+                    intent_gaps: list[str] | None = None, intent_stale: bool = False) -> CaseFile:
     legal = [e.summary for e in board.all() if e.capability == "legal_lookup"]
     linked = _linked(board)
     ordered = sorted(final_posts, key=lambda p: ORDER.index(p.agent))
@@ -65,8 +78,10 @@ def build_case_file(case_id: str, listing: Listing, seller: Seller, outcome: Out
             "Legal basis: " + (" ".join(legal) or "none on the board"),
             "Positions: " + ", ".join(_position(p) for p in ordered),
             *disposition_lines(disposition),
+            *intent_lines(intent_contract_id, intent_gaps or [], intent_stale),
         ])
     return CaseFile(case_id=case_id, listing_id=listing.id, seller_id=seller.id, outcome=outcome,
                     rounds_used=rounds_used, stop_reason=stop_reason, final_positions=ordered,
                     evidence=board.all(), legal_basis=legal, linked_seller_ids=[i for i, _ in linked],
-                    tip_draft=tip, disposition=disposition)
+                    tip_draft=tip, disposition=disposition, intent_contract_id=intent_contract_id,
+                    intent_gaps=intent_gaps or [], intent_stale=intent_stale)

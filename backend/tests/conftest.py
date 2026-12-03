@@ -45,3 +45,9 @@ def _rule_disposition(monkeypatch):
     a test with no fake model would reach the real API. So tests run in rule mode unless they ask for concord
     (tests/test_concord.py does, with a fake model)."""
     monkeypatch.setattr(config, "DISPOSITION", "rule")
+
+
+@pytest.fixture(autouse=True)
+def _no_intent_contract(monkeypatch):
+    """Tests do not pick up a real data/accord/intent_contract.json; tests/test_intent_wiring.py passes one in."""
+    monkeypatch.setattr(config, "ACCORD", False)

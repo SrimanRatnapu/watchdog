@@ -313,7 +313,8 @@ class _Run:
 
 async def run_disposition(*, case_id: str, listing: Listing, evidence: list[Evidence], final_posts: list[StancePost],
                           rule_outcome: Outcome, floor: float | None = None, budget: int | None = None,
-                          call: Call | None = None, emit: Emit | None = None, model: str | None = None) -> Disposition:
+                          call: Call | None = None, emit: Emit | None = None, model: str | None = None,
+                          intent_brief: str | None = None) -> Disposition:
     """Run CONCORD on the action for one case and return the Disposition. Never raises for a failed run: it ends ABORTED or
     BEST_EFFORT and the case outcome is CONTESTED (to a human). `call` defaults to llm.call_json."""
     floor = config.CONCORD_FLOOR if floor is None else floor
@@ -323,7 +324,10 @@ async def run_disposition(*, case_id: str, listing: Listing, evidence: list[Evid
                "review has set the facts; each agent's message carries the case summary. Choose exactly one action: FILE "
                "(prepare a tip for a human to approve, never sent automatically), REVIEW (send to a human reviewer), "
                "WATCHLIST (park it and recheck the seller later) or DISMISS (close it as legal).")
-    run = _Run(case_id=case_id, summary=case_summary(listing, evidence, final_posts, untrusted.boundary()), context=context,
+    summary = case_summary(listing, evidence, final_posts, untrusted.boundary())
+    if intent_brief:                 # ACCORD hands CONCORD its precondition: locked terms and acceptance checks
+        summary += f"\n\n# Shared intent (ACCORD Intent Contract)\n{intent_brief}"
+    run = _Run(case_id=case_id, summary=summary, context=context,
                floor=floor, budget=budget, call=call or llm.call_json, model=model or config.MODEL_STRONG, emit=emit)
     run.emit("concord.started", {"run_id": run.run_id, "initiator": INITIATOR, "participants": list(PARTICIPANTS),
                                  "floor": floor, "budget": budget, "eps": DEFAULT_PARAMS["eps"] / MILLION,

@@ -64,11 +64,35 @@ class CaseState:
         return f"{self.listing.title}\n{self.listing.description}"
 
 
+def load_intent(intent: Any = "auto") -> tuple[Any, str | None, bool, str | None]:
+    """(contract, brief for the agents, stale, problem). A contract that no longer matches the team's prompts, cards or
+    model is stale: it is kept for the record but its brief is not given to the agents, and every case says so."""
+    from deadlang.cognition import accord
+    if intent == "auto":
+        if not config.ACCORD:
+            return None, None, False, None
+        try:
+            intent = accord.load_contract(config.INTENT_CONTRACT)
+        except (ValueError, OSError) as exc:
+            log.error("ACCORD contract not used: %s", exc)
+            return None, None, False, f"ACCORD contract not used: {exc}"
+    if intent is None:
+        return None, None, False, None
+    if accord.is_stale(intent):
+        log.warning("ACCORD contract %s is stale (prompts, cards or model changed); rebuild it with "
+                    "scripts/build_intent_contract.py", intent.short_id)
+        return intent, None, True, f"ACCORD contract {intent.short_id} is stale; rebuild it"
+    return intent, accord.contract_brief(intent), False, None
+
+
 class Facilitator:
     def __init__(self, market: Any, transport: Any, discovery: Any, bus: Any, max_rounds: int = 4,
                  dynamic: bool | None = None, max_agent_calls: int = MAX_AGENT_CALLS_PER_CASE,
-                 disposition: str | None = None, concord_when: str | None = None, concord_call: Any = None):
+                 disposition: str | None = None, concord_when: str | None = None, concord_call: Any = None,
+                 intent: Any = "auto"):
         self.market, self.transport, self.discovery, self.bus = market, transport, discovery, bus
+        # The ACCORD Intent Contract: "auto" loads DL_INTENT_CONTRACT, None runs without one, or pass an IntentContract.
+        self.intent, self.intent_brief, self.intent_stale, self.intent_problem = load_intent(intent)
         # How the action is decided after the debate: "concord" (CONCORD among the three agents) or "rule" (the published
         # rule with the Case Officer's closing call). Defaults come from DL_DISPOSITION and DL_CONCORD_WHEN at case time.
         self.disposition, self.concord_when = disposition, concord_when
@@ -198,7 +222,7 @@ class Facilitator:
         return DeliberationTurn(case_id=st.case_id, round=r, max_rounds=self.max_rounds,
                                 evidence=st.board.all(), transcript=self._compact_transcript(st),
                                 your_previous=None if (prev := st.current.get(a)) and prev.abstained else prev,
-                                questions_for_you=questions, final_decision=final)
+                                questions_for_you=questions, final_decision=final, intent_brief=self.intent_brief)
 
     @staticmethod
     def _fallback_post(st: CaseState, a: AgentName, r: int) -> StancePost:
@@ -380,7 +404,8 @@ class Facilitator:
     async def _concord(self, st: CaseState, finals: list[StancePost], rule_outcome: str) -> Disposition:
         return await run_disposition(
             case_id=st.case_id, listing=st.listing, evidence=st.board.all(), final_posts=finals, rule_outcome=rule_outcome,
-            call=self.concord_call, emit=lambda kind, payload: self.bus.emit(st.case_id, kind, payload))
+            call=self.concord_call, emit=lambda kind, payload: self.bus.emit(st.case_id, kind, payload),
+            intent_brief=self.intent_brief)
 
     # ------------------------------------------------------------------ case
     async def _new_state(self, case_id: str, listing_id: str) -> CaseState:
@@ -452,7 +477,10 @@ class Facilitator:
             disposition = await self._concord(st, finals, outcome)
             outcome = disposition.case_outcome
         case_file = build_case_file(case_id, listing, seller, outcome, rounds_used, reason or "max_rounds", finals, st.board,
-                                    disposition=disposition)
+                                    disposition=disposition,
+                                    intent_contract_id=self.intent.contract_id if self.intent else None,
+                                    intent_gaps=[g.item for g in self.intent.gaps] if self.intent else [],
+                                    intent_stale=self.intent_stale)
         self.bus.emit(case_id, "case.ended", {"case_file": case_file.model_dump(mode="json")})
         return case_file
 
