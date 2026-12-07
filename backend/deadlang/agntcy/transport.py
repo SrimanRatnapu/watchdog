@@ -36,8 +36,11 @@ MIN_SPECIALIST_TIMEOUT = {
 LINK_TIMEOUT = 10.0     # seconds to connect to SLIM before calls report "cannot connect"
 
 
-def timeout_for(specialist_name: str, requested: float) -> float:
-    """The larger of the caller's timeout and the specialist's minimum."""
+def timeout_for(specialist_name: str, requested: float) -> float | None:
+    """The larger of the caller's timeout and the specialist's minimum. None (no limit) while answers come from the
+    bridge (DL_LLM_BRIDGE_DIR): a person or subagent answering takes minutes."""
+    if config.LLM_BRIDGE_DIR:
+        return None
     return max(requested, MIN_SPECIALIST_TIMEOUT.get(specialist_name, 0.0))
 
 
@@ -130,7 +133,7 @@ class LocalTransport:
         if handler is None:
             return f"no agent named {agent}"
         try:
-            return await asyncio.wait_for(handler.handle(turn), timeout)
+            return await asyncio.wait_for(handler.handle(turn), None if config.LLM_BRIDGE_DIR else timeout)
         except BudgetExceeded:
             raise                  # the Facilitator ends the case with stop_reason "budget"
         except Exception as exc:

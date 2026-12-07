@@ -88,6 +88,9 @@ def set_client_for_tests(fake: Any) -> None:
 
 def _get_client() -> Any:
     global _client
+    if _client is None and config.LLM_BRIDGE_DIR:            # no API: answers come from files (llm_bridge.py)
+        from deadlang.llm_bridge import BridgeClient
+        _client = BridgeClient(config.LLM_BRIDGE_DIR)
     if _client is None:
         # A key that is not scoped to one workspace needs the workspace named on every request.
         ws = os.environ.get("ANTHROPIC_WORKSPACE_ID")
@@ -493,7 +496,8 @@ async def _cached_call(req: dict, schema_name: str, case_id: str | None, est_in:
         return out
     _cache_stats["misses"] += 1
     out = await _call(req, schema_name, case_id, est_in)
-    await asyncio.to_thread(cache.put, k, req["model"], schema_name, out, (time.perf_counter() - start) * 1000)
+    ms = config.LLM_BRIDGE_REPLAY_MS if config.LLM_BRIDGE_DIR else (time.perf_counter() - start) * 1000
+    await asyncio.to_thread(cache.put, k, req["model"], schema_name, out, ms)
     _cache_stats["stored"] += 1
     return out
 

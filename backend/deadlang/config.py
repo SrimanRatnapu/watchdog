@@ -99,3 +99,10 @@ except ValueError:
 # stale contract is not used, and cases say so. DL_ACCORD=0 turns it off.
 ACCORD: bool = _str("DL_ACCORD", "1").lower() not in ("0", "false", "no", "off")
 INTENT_CONTRACT: Path = _path("DL_INTENT_CONTRACT", "../data/accord/intent_contract.json")
+
+# Recording the response cache without an API key (deadlang/llm_bridge.py): model calls that miss the cache wait for an
+# answer file written by a person or a Claude Code subagent. Off unless set. Turns off transport and case timeouts.
+LLM_BRIDGE_DIR: str = _str("DL_LLM_BRIDGE_DIR", "")
+LLM_BRIDGE_REPLAY_MS: float = float(_str("DL_LLM_BRIDGE_REPLAY_MS", "2500"))   # stored duration of a bridged answer
+if LLM_BRIDGE_DIR:
+    CASE_TIMEOUT_S = 24 * 3600.0
